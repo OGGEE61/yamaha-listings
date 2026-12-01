@@ -10,28 +10,50 @@ function isAuthorized(request, env) {
   return Boolean(secret) && (header === secret || header === `Bearer ${secret}`);
 }
 
-// Site password (browser login box). Any username; the password must equal SITE_PASSWORD, and if it
-// is not set nobody gets in. 4 wrong passwords within 24 hours lock that connection (IP, or IPv6 /64)
-// out of this site for 24 hours, even with the right password. Counts live in the GUARD D1 database
-// (shared by the Nexopel sites, keyed by site and hashed IP). If GUARD is unreachable, the password
-// is still required; only the lockout pauses.
+// Site password. Visitors get a login page asking only for the password, which must equal
+// SITE_PASSWORD (if it is not set, nobody gets in). The right password sets a session cookie for
+// 30 days; the cookie holds a hash of the site and password, so changing SITE_PASSWORD logs
+// everyone out. Scripts may send the password as Basic auth instead (any username).
+// 4 wrong passwords within 24 hours lock that connection (IP, or IPv6 /64) out of this site for
+// 24 hours, even with the right password. Counts live in the GUARD D1 database (shared by the
+// Nexopel sites, keyed by site and hashed IP). If GUARD is unreachable, the password is still
+// required; only the lockout pauses.
 const MAX_WRONG_PASSWORDS = 4;
 const LOCK_MS = 24 * 60 * 60 * 1000;
+const LOGIN_PATH = '/site-login';
+const SESSION_COOKIE = 'site_session';
+const SESSION_MAX_AGE = 30 * 24 * 60 * 60;
 
 // Returns a Response to send instead of the page, or null when the visitor may continue.
-async function sitePasswordGate(request, env, site) {
+async function sitePasswordGate(request, env, site, title) {
+  const url = new URL(request.url);
+  const isLogin = url.pathname === LOGIN_PATH && request.method === 'POST';
+  const session = env.SITE_PASSWORD ? await sha256Hex(`${site}:${env.SITE_PASSWORD}`) : null;
+  if (!isLogin && session && cookieValue(request, SESSION_COOKIE) === session) return null;
+
   const header = request.headers.get('authorization') || '';
-  if (!header.startsWith('Basic ')) return askForPassword();
+  if (!isLogin && !header.startsWith('Basic ')) return loginPage(title, url.pathname + url.search);
+
+  const form = isLogin ? await request.formData().catch(() => null) : null;
+  const next = isLogin ? safeNext(form?.get('next')) : url.pathname + url.search;
+  const given = isLogin ? String(form?.get('password') ?? '') : basicPassword(header);
 
   const key = await connectionKey(site, request);
   const now = Date.now();
   const state = await env.GUARD.prepare('SELECT locked_until FROM login_failures WHERE key = ?1')
     .bind(key).first().catch(logGuardError);
-  if (state?.locked_until > now) return lockedOut(state.locked_until);
+  if (state?.locked_until > now) return lockedOut(title, next, state.locked_until);
 
-  if (isSitePassword(header, env)) {
+  if (env.SITE_PASSWORD && given === env.SITE_PASSWORD) {
     if (state) await env.GUARD.prepare('DELETE FROM login_failures WHERE key = ?1').bind(key).run().catch(logGuardError);
-    return null;
+    if (!isLogin) return null;
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: next,
+        'Set-Cookie': `${SESSION_COOKIE}=${session}; Max-Age=${SESSION_MAX_AGE}; Path=/; HttpOnly; Secure; SameSite=Lax`,
+      },
+    });
   }
 
   const counted = await env.GUARD.prepare(
@@ -42,25 +64,38 @@ async function sitePasswordGate(request, env, site) {
        locked_until = CASE WHEN first_failure_at > ?2 - ?3 AND failures + 1 >= ?4 THEN ?2 + ?3 END
      RETURNING locked_until`,
   ).bind(key, now, LOCK_MS, MAX_WRONG_PASSWORDS).first().catch(logGuardError);
-  return counted?.locked_until ? lockedOut(counted.locked_until) : askForPassword();
+  return counted?.locked_until
+    ? lockedOut(title, next, counted.locked_until)
+    : loginPage(title, next, 'Wrong password. Try again.');
 }
 
-function isSitePassword(header, env) {
-  if (!env.SITE_PASSWORD) return false;
+function basicPassword(header) {
   try {
     const decoded = atob(header.slice(6));
-    return decoded.slice(decoded.indexOf(':') + 1) === env.SITE_PASSWORD;
+    return decoded.slice(decoded.indexOf(':') + 1);
   } catch {
-    return false;
+    return '';
   }
+}
+
+function cookieValue(request, name) {
+  for (const part of (request.headers.get('cookie') || '').split(/;\s*/)) {
+    const eq = part.indexOf('=');
+    if (part.slice(0, eq) === name) return part.slice(eq + 1);
+  }
+  return null;
+}
+
+async function sha256Hex(text) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 // Hashed so the table never stores visitors' IP addresses
 async function connectionKey(site, request) {
   const ip = request.headers.get('cf-connecting-ip') || 'unknown';
   const network = ip.includes(':') ? ipv6Network(ip) : ip;
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(network));
-  return `${site}:${[...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  return `${site}:${await sha256Hex(network)}`;
 }
 
 // One device can switch freely between addresses inside its IPv6 /64
@@ -72,17 +107,67 @@ function ipv6Network(ip) {
   return `${groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':')}::/64`;
 }
 
-function askForPassword() {
-  return new Response('Password required', {
-    status: 401,
-    headers: { 'WWW-Authenticate': 'Basic realm="Nexopel", charset="UTF-8"' },
+// Only same-site paths, so the form cannot send visitors elsewhere
+function safeNext(value) {
+  const next = String(value ?? '/');
+  return next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
+}
+
+function lockedOut(title, next, until) {
+  return loginPage(title, next, `Too many wrong passwords from your connection. Try again after ${new Date(until).toUTCString()}.`, 429, {
+    'Retry-After': String(Math.ceil((until - Date.now()) / 1000)),
   });
 }
 
-function lockedOut(until) {
-  return new Response(`Too many wrong passwords from your connection. Try again after ${new Date(until).toUTCString()}.`, {
-    status: 429,
-    headers: { 'Retry-After': String(Math.ceil((until - Date.now()) / 1000)) },
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+function loginPage(title, next, error = '', status = 401, headers = {}) {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>${escapeHtml(title)}</title>
+  <style>
+    :root { --bg: #000; --text: #fff; --muted: #888; --border: #222; --error: #f87171; }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #fff; --text: #000; --muted: #666; --border: #e5e5e5; --error: #b91c1c; }
+    }
+    * { box-sizing: border-box; margin: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg);
+      color: var(--text); min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; line-height: 1.6; }
+    main { width: 100%; max-width: 360px; }
+    h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 0.35rem; }
+    p { color: var(--muted); font-size: 0.93rem; margin-bottom: 1.5rem; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 0.4rem; }
+    input, button { width: 100%; font: inherit; padding: 0.65rem 0.8rem; border-radius: 6px; }
+    input { background: var(--bg); color: var(--text); border: 1px solid var(--border); margin-bottom: 0.75rem; }
+    input:focus-visible, button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+    button { background: var(--text); color: var(--bg); border: 0; font-weight: 600; cursor: pointer; }
+    .error { color: var(--error); font-size: 0.85rem; margin: -0.25rem 0 0.75rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>${escapeHtml(title)}</h1>
+    <p>This demo is password-protected.</p>
+    <form method="post" action="${LOGIN_PATH}">
+      <input type="hidden" name="next" value="${escapeHtml(next)}">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus
+        ${error ? 'aria-invalid="true" aria-describedby="error"' : ''}>
+      ${error ? `<div class="error" id="error" role="alert">${escapeHtml(error)}</div>` : ''}
+      <button type="submit">Enter</button>
+    </form>
+  </main>
+</body>
+</html>`;
+  return new Response(html, {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=UTF-8', 'Cache-Control': 'no-store', ...headers },
   });
 }
 
@@ -112,7 +197,7 @@ export default {
 
     // Scripts (GitHub scraper, AI jobs) carry ADMIN_SYNC_SECRET instead of the site password.
     if (!isAuthorized(request, env)) {
-      const blocked = await sitePasswordGate(request, env, 'yamaha-listings');
+      const blocked = await sitePasswordGate(request, env, 'yamaha-listings', 'Yamaha Listings');
       if (blocked) return blocked;
     }
 
