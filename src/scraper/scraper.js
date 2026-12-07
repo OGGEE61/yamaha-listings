@@ -596,6 +596,59 @@ function confirmGone(urls, cap = 40) {
   return gone;
 }
 
+// OLX deletes a listing's old photo files when the seller re-uploads, and answers 404 with a grey placeholder.
+// A listing that no longer shows up in search results never gets its new photo from the search cards, so look
+// for dead photo URLs among the stored ones and fetch the current photos from the listing page.
+const MAX_PHOTO_REFRESH_PER_RUN = 15;
+
+async function photoIsGone(url) {
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(20000) });
+    await res.body?.cancel();
+    return res.status === 404 || res.status === 410;
+  } catch (_) {
+    return false; // network trouble says nothing about the photo
+  }
+}
+
+async function refreshBrokenPhotos(seenUrls = new Set()) {
+  // Listings seen in this run already had their photo replaced by the sync
+  const candidates = (await fetchActiveListings()).filter(l => l.image && l.url && !seenUrls.has(l.url));
+  const gone = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (next < candidates.length) {
+      const l = candidates[next++];
+      if (await photoIsGone(l.image)) gone.push(l);
+    }
+  }));
+  if (!gone.length) return { broken: 0, refreshed: 0 };
+
+  const updates = [];
+  for (const l of gone.slice(0, MAX_PHOTO_REFRESH_PER_RUN)) {
+    if (pastBudget(LIVENESS_BUDGET)) break;
+    const details = await fetchDetails(l.url);
+    // Only real listing photos: a removed offer's page falls back to OLX's own artwork
+    const photo = u => { const p = realPhoto(u); return p && /olxcdn\.com[^/]*\/v1\/files\//.test(p) ? p : null; };
+    const image = photo(details.image);
+    if (!image || image === realPhoto(l.image)) continue;
+    updates.push({ id: l.id, image, images: (details.images || []).map(photo).filter(Boolean).slice(0, 8) });
+    await delay(500);
+  }
+  console.log(`[Photos] ${gone.length} stored photo(s) are gone from OLX; refreshing ${updates.length} (cap ${MAX_PHOTO_REFRESH_PER_RUN}/run)`);
+  if (!updates.length) return { broken: gone.length, refreshed: 0 };
+
+  const secret = process.env.ADMIN_SYNC_SECRET;
+  if (!secret) throw new Error('ADMIN_SYNC_SECRET env var is required to refresh photos');
+  const res = await fetch(`${WORKER_URL}/api/refresh-images`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-sync-secret': secret },
+    body: JSON.stringify({ updates }),
+  });
+  if (!res.ok) throw new Error(`Photo refresh failed: HTTP ${res.status}`);
+  return { broken: gone.length, refreshed: updates.length };
+}
+
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -631,7 +684,7 @@ async function syncListingsToD1(listings, runStats, inactiveUrls = []) {
   return result;
 }
 
-module.exports = { scrapeAll, determineYamahaModel, detectParts, cleanTitle, extractYear, extractCC, modelTraits, syncListingsToD1, __test: { scrapeOLX } };
+module.exports = { scrapeAll, determineYamahaModel, detectParts, cleanTitle, extractYear, extractCC, modelTraits, syncListingsToD1, __test: { scrapeOLX, fetchDetails, photoIsGone, refreshBrokenPhotos } };
 
 if (require.main === module) {
   (async () => {
@@ -676,6 +729,13 @@ if (require.main === module) {
           updated: updatedCount
         });
       } catch (_) {}
+
+      // Replace photos OLX has deleted, before the colour check so it sees the current ones
+      try {
+        console.log('[Photos] Done:', await refreshBrokenPhotos(new Set(olxUrls)));
+      } catch (err) {
+        console.error('[CLI] Photo refresh failed (scrape results kept):', err.message);
+      }
 
       // Post-processing: Iconic Blue detection on listing photos (Gemini vision)
       try {

@@ -672,6 +672,27 @@ export default {
       }
 
       // ──────────────────────────────────────────────
+      // API: /api/refresh-images (scraper: swap in new photo URLs for listings whose old ones expired.
+      // Touches only image / images, so last_seen and is_active stay as they are. The colour check
+      // re-queues a listing by itself once its image differs from the one it analysed.)
+      // ──────────────────────────────────────────────
+      if (pathname === '/api/refresh-images' && request.method === 'POST') {
+        if (!isAuthorized(request, env)) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          });
+        }
+        const { updates = [] } = await request.json();
+        const stmts = updates.filter(u => u && u.id && u.image).map(u => env.DB.prepare(
+          'UPDATE listings SET image = ?, images = COALESCE(?, images) WHERE id = ?'
+        ).bind(u.image, Array.isArray(u.images) && u.images.length ? JSON.stringify(u.images) : null, u.id));
+        for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
+        return new Response(JSON.stringify({ success: true, updated: stmts.length }), {
+          headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+
+      // ──────────────────────────────────────────────
       // API: /api/sync-listings (Admin batch upsert from scraper)
       // ──────────────────────────────────────────────
       if (pathname === '/api/sync-listings' && request.method === 'POST') {
