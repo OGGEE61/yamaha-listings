@@ -135,12 +135,12 @@
                 <option value="Yamaha Vintage">Yamaha Vintage (DT, XT, TT, IT)</option>
               </select>
             </div>
-            <div class="filter-group select-wrapper">
-              <select id="filterEngine" onchange="loadListings()" aria-label="Engine">
-                <option value="">All engines</option>
-                <option value="2T" selected>2-stroke (2T)</option>
-                <option value="4T">4-stroke (4T)</option>
-              </select>
+            <div class="filter-group">
+              <label class="toggle-container" title="On: two-stroke bikes only. Off: all engines">
+                <input type="checkbox" id="filterTwoStroke" onchange="loadListings()" checked>
+                <span class="toggle-slider"></span>
+                <span class="toggle-label">2T only</span>
+              </label>
             </div>
             <div class="filter-group select-wrapper">
               <select id="filterCategory" onchange="loadListings()" aria-label="Category">
@@ -349,6 +349,6 @@
   <script src="ui.js?v=2"></script>
   <script src="admin.js?v=1"></script>
   <script src="cv-heatmap.js?v=4"></script>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

@@ -26,7 +26,7 @@ async function loadListings(page = 0) {
   const minPrice      = document.getElementById('filterMin').value;
   const maxPrice      = document.getElementById('filterMax').value;
   const model         = document.getElementById('filterModel').value;
-  const engine        = document.getElementById('filterEngine').value;
+  const engine        = document.getElementById('filterTwoStroke').checked ? '2T' : '';
   const category      = document.getElementById('filterCategory').value;
   const source        = document.getElementById('filterSource').value;
   const excludeTenere = document.getElementById('excludeTenere').checked;
@@ -99,7 +99,7 @@ async function fallbackFetchAll(page = 0) {
     const minPrice      = parseInt(document.getElementById('filterMin').value) || 0;
     const maxPrice      = parseInt(document.getElementById('filterMax').value) || Infinity;
     const model         = document.getElementById('filterModel').value;
-    const engine        = document.getElementById('filterEngine').value;
+    const engine        = document.getElementById('filterTwoStroke').checked ? '2T' : '';
     const category      = document.getElementById('filterCategory').value;
     const source        = document.getElementById('filterSource').value;
     const excludeTenere = document.getElementById('excludeTenere').checked;
@@ -180,7 +180,7 @@ function resetFilters() {
   document.getElementById('filterMin').value = '';
   document.getElementById('filterMax').value = '';
   document.getElementById('filterModel').value = '';
-  document.getElementById('filterEngine').value = '2T';
+  document.getElementById('filterTwoStroke').checked = true;
   document.getElementById('filterCategory').value = '';
   document.getElementById('filterSource').value = '';
   document.getElementById('sortBy').value = 'recommended';
@@ -195,7 +195,7 @@ function resetFilters() {
 function onModelChange() {
   const model = document.getElementById('filterModel').value;
   if (model) {
-    document.getElementById('filterEngine').value = ""; // Reset to All Engines
+    document.getElementById('filterTwoStroke').checked = false; // All engines
     document.getElementById('filterCategory').value = "";
     document.getElementById('excludeTenere').checked = false; // Uncheck hide toggle
   }

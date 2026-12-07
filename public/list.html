@@ -95,12 +95,12 @@
                 <option value="Yamaha Vintage">Yamaha Vintage (DT, XT, TT, IT)</option>
               </select>
             </div>
-            <div class="filter-group select-wrapper">
-              <select id="filterEngine" onchange="fetchTableListings(0)" aria-label="Engine">
-                <option value="">All engines</option>
-                <option value="2T">2-stroke (2T)</option>
-                <option value="4T">4-stroke (4T)</option>
-              </select>
+            <div class="filter-group">
+              <label class="toggle-container" title="On: two-stroke bikes only. Off: all engines">
+                <input type="checkbox" id="filterTwoStroke" onchange="fetchTableListings(0)">
+                <span class="toggle-slider"></span>
+                <span class="toggle-label">2T only</span>
+              </label>
             </div>
             <div class="filter-group select-wrapper">
               <select id="filterCategory" onchange="fetchTableListings(0)" aria-label="Category">
@@ -194,8 +194,9 @@
     let currentTableItems = [];
 
     function resetTableFilters() {
-      ['filterSearch', 'filterMin', 'filterMax', 'filterModel', 'filterEngine', 'filterCategory', 'filterSource'].forEach(id => { document.getElementById(id).value = ''; });
+      ['filterSearch', 'filterMin', 'filterMax', 'filterModel', 'filterCategory', 'filterSource'].forEach(id => { document.getElementById(id).value = ''; });
       document.getElementById('sortBy').value = 'recommended';
+      document.getElementById('filterTwoStroke').checked = false;
       document.getElementById('showInactive').checked = false;
       document.getElementById('filterIconicBlue').checked = true;
       document.getElementById('filterHitl').checked = false;
@@ -213,7 +214,7 @@
       const minPrice = document.getElementById('filterMin').value;
       const maxPrice = document.getElementById('filterMax').value;
       const model = document.getElementById('filterModel').value;
-      const engine = document.getElementById('filterEngine').value;
+      const engine = document.getElementById('filterTwoStroke').checked ? '2T' : '';
       const category = document.getElementById('filterCategory').value;
       const source = document.getElementById('filterSource') ? document.getElementById('filterSource').value : '';
       const showInactive = document.getElementById('showInactive').checked;
