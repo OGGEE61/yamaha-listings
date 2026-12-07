@@ -147,6 +147,7 @@ function loginPage(title, next, error = '', status = 401, headers = {}) {
     input { background: var(--bg); color: var(--text); border: 1px solid var(--border); margin-bottom: 0.75rem; }
     input:focus-visible, button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
     button { background: var(--text); color: var(--bg); border: 0; font-weight: 600; cursor: pointer; }
+    .sr-only { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; margin: 0; padding: 0; }
     .error { color: var(--error); font-size: 0.85rem; margin: -0.25rem 0 0.75rem; }
   </style>
 </head>
@@ -156,6 +157,9 @@ function loginPage(title, next, error = '', status = 401, headers = {}) {
     <p>This demo is password-protected.</p>
     <form method="post" action="${LOGIN_PATH}">
       <input type="hidden" name="next" value="${escapeHtml(next)}">
+      <!-- Password managers need a username to save and fill a login without asking for one themselves.
+           Off-screen rather than hidden: browsers skip fields they cannot see. -->
+      <input class="sr-only" type="text" name="username" value="${escapeHtml(title)}" autocomplete="username" tabindex="-1" aria-hidden="true">
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required autofocus
         ${error ? 'aria-invalid="true" aria-describedby="error"' : ''}>
