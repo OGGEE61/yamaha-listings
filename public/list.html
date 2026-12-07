@@ -95,13 +95,6 @@
                 <option value="Yamaha Vintage">Yamaha Vintage (DT, XT, TT, IT)</option>
               </select>
             </div>
-            <div class="filter-group">
-              <label class="toggle-container" title="On: two-stroke bikes only. Off: all engines">
-                <input type="checkbox" id="filterTwoStroke" onchange="fetchTableListings(0)">
-                <span class="toggle-slider"></span>
-                <span class="toggle-label">2T only</span>
-              </label>
-            </div>
             <div class="filter-group select-wrapper">
               <select id="filterCategory" onchange="fetchTableListings(0)" aria-label="Category">
                 <option value="">All categories</option>
@@ -129,6 +122,11 @@
           </div>
 
           <div class="toolbar-toggles">
+            <label class="toggle-container" title="On: two-stroke bikes only. Off: all engines">
+              <input type="checkbox" id="filterTwoStroke" onchange="fetchTableListings(0)">
+              <span class="toggle-slider"></span>
+              <span class="toggle-label">2T only</span>
+            </label>
             <label class="toggle-container">
               <input type="checkbox" id="showInactive" onchange="fetchTableListings(0)">
               <span class="toggle-slider"></span>
