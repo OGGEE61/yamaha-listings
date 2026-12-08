@@ -50,6 +50,8 @@ const MAX_WAIT_MS = 65000;  // longer retryDelay = daily quota exhausted → swi
 const exhaustedModels = new Set();
 
 class AllModelsExhaustedError extends Error {}
+// The run's time budget ran out mid-listing; the listing stays queued for the next run.
+class OutOfTimeError extends Error {}
 
 const PROMPT = `You are an expert on Yamaha motorcycles. You are given 1-3 photos of the SAME motorcycle listing. Judge the motorcycle across all of them.
 
@@ -142,7 +144,7 @@ function photoUrls(listing) {
   return [...new Set([listing.image, ...extra].filter(Boolean))].slice(0, FETCH_PHOTOS);
 }
 
-async function callGemini(photos) {
+async function callGemini(photos, deadline = Infinity) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
 
@@ -167,13 +169,16 @@ async function callGemini(photos) {
     if (exhaustedModels.has(model)) continue;
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      // Retries across models can take many minutes; never let one listing run past the budget
+      const left = deadline - Date.now();
+      if (left < 5000) throw new OutOfTimeError('time budget reached during Gemini retries');
       let res;
       try {
         res = await fetch(apiUrl(model), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+          signal: AbortSignal.timeout(Math.min(GEMINI_TIMEOUT_MS, left)),
         });
       } catch (err) {
         // Hung/aborted request: treat like an overloaded model so the retry/fallback chain handles it.
@@ -199,6 +204,7 @@ async function callGemini(photos) {
           break;
         }
         console.warn(`[Vision] ${model}: HTTP ${res.status}, retrying in ${Math.round(wait / 1000)}s...`);
+        if (Date.now() + wait > deadline) throw new OutOfTimeError('time budget reached during Gemini retries');
         await sleep(wait);
         continue;
       }
@@ -223,7 +229,7 @@ async function callGemini(photos) {
  * Analyse one queue entry ({id, title, image, images}).
  * @returns {Promise<{iconic_blue, parts, confidence, reason, model, photo}>}
  */
-async function analyzeListing(listing) {
+async function analyzeListing(listing, { deadline = Infinity } = {}) {
   const settled = await Promise.allSettled(photoUrls(listing).map(fetchPhoto));
   const loaded = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
 
@@ -245,7 +251,7 @@ async function analyzeListing(listing) {
   }
 
   const chosen = ranked.slice(0, MAX_PHOTOS);
-  const { parsed, model } = await callGemini(chosen);
+  const { parsed, model } = await callGemini(chosen, deadline);
 
   const parts = Array.isArray(parsed.parts) ? [...new Set(parsed.parts)] : [];
   const iconicBlue = Boolean(parsed.iconic_blue) && parts.length > 0;
@@ -300,7 +306,7 @@ async function runColorCheck({ limit = 500, dry = false, deadline = Infinity } =
       if (Date.now() > deadline) { timeStop = true; break; }
       const listing = queue.shift();
       try {
-        const r = await analyzeListing(listing);
+        const r = await analyzeListing(listing, { deadline });
         pending.push({ id: listing.id, image: listing.image, ...r });
         checked++;
         if (r.iconic_blue) blue++;
@@ -308,6 +314,11 @@ async function runColorCheck({ limit = 500, dry = false, deadline = Infinity } =
         console.log(`[Vision] ${r.iconic_blue ? '🔵' : '⚪'}${conf} ${listing.title.substring(0, 50)}${r.parts.length ? ' → ' + r.parts.join(', ') : ''}  [${r.model}] ${r.reason}`);
         if (pending.length >= POST_BATCH) await flush();
       } catch (err) {
+        if (err instanceof OutOfTimeError) {
+          timeStop = true;
+          queue.unshift(listing); // not analysed: count it as remaining
+          break;
+        }
         if (err instanceof AllModelsExhaustedError) {
           quotaStop = true;
           console.warn(`[Vision] ⛔ ${err.message} – remaining ${queue.length + 1} listing(s) will be analysed on the next run.`);
