@@ -712,6 +712,17 @@ export default {
         const rejectedIds = new Set((rejectedRows.results || []).map(r => r.id));
         const rejectedUrls = new Set((rejectedRows.results || []).map(r => r.url));
 
+        // Listings the table has not seen yet, reported back so the scraper can announce them (Discord).
+        // D1 allows 100 bound parameters per query, hence the chunks.
+        const incomingIds = [...new Set(listings.map(i => i.id || i.url.split('/').filter(Boolean).pop()))];
+        const knownIds = new Set();
+        for (let i = 0; i < incomingIds.length; i += 90) {
+          const chunk = incomingIds.slice(i, i + 90);
+          const { results } = await env.DB.prepare(`SELECT id FROM listings WHERE id IN (${chunk.map(() => '?').join(',')})`).bind(...chunk).all();
+          for (const r of results || []) knownIds.add(r.id);
+        }
+        const newIds = [];
+
         const statements = [];
 
         // 1. Record scrape run if provided
@@ -729,6 +740,7 @@ export default {
           if (rejectedIds.has(id) || (item.url && rejectedUrls.has(item.url))) {
             continue; // Skip blacklisted listing
           }
+          if (!knownIds.has(id) && !newIds.includes(id)) newIds.push(id);
           statements.push(
             env.DB.prepare(`
               INSERT INTO listings (
@@ -824,7 +836,7 @@ export default {
           await env.DB.batch(chunk);
         }
 
-        return new Response(JSON.stringify({ success: true, processed: listings.length }), {
+        return new Response(JSON.stringify({ success: true, processed: listings.length, newIds }), {
           headers: { 'Content-Type': 'application/json', ...corsHeaders }
         });
       }

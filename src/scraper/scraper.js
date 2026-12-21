@@ -9,6 +9,7 @@ console.log("[DEBUG] scraper.js started");
 
 const cheerio = require('cheerio');
 const { checkListingActive } = require('./active_checker');
+const { announceNewListings } = require('./discord');
 const { execFileSync } = require('child_process');
 const { matchModel, displacementFor, describe } = require('../models/registry');
 
@@ -31,7 +32,9 @@ function determineYamahaModel(title, description = '') {
   
   // 1. Aggressively filter out tag spam and competing brands
   const competingBrands = ['ktm', 'honda', 'suzuki', 'kawasaki', 'husqvarna', 'gasgas', 'beta', 'aprilia', 'sherco', 'derbi', 'rieju', 'keeway', 'peugeot', 'motorhispania', 'tm', 'husaberg', 'bmw', 'triumph', 'ducati',
-    'fantic', 'stark', 'ossa', 'montesa', 'mondial', 'cfmoto', 'benelli', 'romet', 'junak', 'zipp', 'barton', 'kymco', 'piaggio', 'vespa', 'harley', 'royal enfield'];
+    'fantic', 'stark', 'ossa', 'montesa', 'mondial', 'cfmoto', 'benelli', 'romet', 'junak', 'zipp', 'barton', 'kymco', 'piaggio', 'vespa', 'harley', 'royal enfield',
+    // brands that surface through the short DT/XT/TT/IT vintage tokens (Kayo TT 140, Moto Guzzi V85 TT, Jawa DT 500)
+    'jawa', 'kayo', 'mrf', 'guzzi', 'loncin', 'zongshen'];
   
   const firstWord = t.split(' ')[0];
   if (competingBrands.includes(firstWord)) {
@@ -713,8 +716,9 @@ if (require.main === module) {
         updated: listings.length
       };
 
+      let syncResult = null;
       try {
-        await syncListingsToD1(listings, runStats, inactiveUrls);
+        syncResult = await syncListingsToD1(listings, runStats, inactiveUrls);
       } catch (err) {
         console.warn('[CLI] Direct D1 sync failed, checking local DB fallback:', err.message);
       }
@@ -729,6 +733,13 @@ if (require.main === module) {
           updated: updatedCount
         });
       } catch (_) {}
+
+      // Tell the Discord channel about newly found YZ 250s (a failure here must not fail the run)
+      try {
+        await announceNewListings(listings, new Set(syncResult?.newIds || []));
+      } catch (err) {
+        console.error('[CLI] Discord alert failed (scrape results kept):', err.message);
+      }
 
       // Replace photos OLX has deleted, before the colour check so it sees the current ones
       try {

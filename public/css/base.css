@@ -278,6 +278,17 @@ body {
   color: var(--on-page);
 }
 
+.footer-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer-link[hidden] {
+  display: none;
+}
+
 .empty-state {
   grid-column: 1 / -1;
   padding: 80px var(--sp-5);

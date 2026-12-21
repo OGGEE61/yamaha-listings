@@ -96,6 +96,11 @@ const BY_NAME = new Map(MODELS.map(m => [m.name, m]));
 // Super Ténéré / XT1200 / XTZ750 are big twins we explicitly don't track.
 const BIG_TWIN = /(super[\s-]*tenere|xtz?[\s-]*1200|xtz[\s-]*750|\b1200\b)/;
 
+// Quads and pit bikes are not what we track; the one quad we do want is the Banshee (YFZ350).
+// Titles only: a description may well say "not a quad" or "quad available separately".
+const NOT_A_MOTORCYCLE = /\b(quad|atv|utv|grizzly|kodiak|raptor|wolverine|rhino|viking|warrior|blaster|big[\s-]*bear|yfm|yfz|pit[\s-]*bike|pit[\s-]*bake|pitbike)\b/;
+const BANSHEE = /\b(banshee|yfz[\s-]*350)\b/;
+
 function fold(x) {
   return (x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
 }
@@ -106,6 +111,7 @@ function fold(x) {
 function matchModel(title, desc = '') {
   const t = title, d = desc;
   if (BIG_TWIN.test(t)) return null;
+  if (NOT_A_MOTORCYCLE.test(t) && !BANSHEE.test(t)) return null;
 
   const explicit = MODELS.filter(m => m.match && !m.fallback);
   for (const m of explicit) {

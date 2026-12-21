@@ -42,7 +42,7 @@ Hosted on **Cloudflare Workers** with **Cloudflare D1 SQL Database** — zero ph
 ## How it works
 
 ```
-GitHub Actions (runs every 4 hours)
+GitHub Actions (runs every hour)
   └─ node src/scraper/scraper.js
        ├─ fetches OLX.pl listings via Puppeteer
        ├─ verifies each listing (title + description)
@@ -59,6 +59,14 @@ Cloudflare Worker (yamaha-listings)
 ```
 
 No data files are committed to Git — the Git repository contains purely application code, while all listing records and price history are managed directly in Cloudflare D1.
+
+---
+
+## Discord alerts
+
+After each sync the scraper posts newly found **YZ 250** listings (2T and 250X) to one Discord channel. The Worker says which listings were new (`newIds` in the `/api/sync-listings` response), so a bike is announced once. At most 10 are shown per run.
+
+Setup: create a webhook in the channel (Channel settings → Integrations → Webhooks) and add it as the GitHub Actions secret `DISCORD_WEBHOOK_URL`. Without the secret nothing is sent. To show the "Get new YZ 250 listings on Discord" link in the dashboard footer, put the server invite in `#discordJoin` in `public/index.html` and remove `hidden`.
 
 ---
 

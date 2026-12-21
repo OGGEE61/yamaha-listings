@@ -2,10 +2,10 @@ name: Scrape Yamaha Listings
 
 on:
   schedule:
-    - cron: '0 */4 * * *'  # every 4 hours (00, 04, 08, 12, 16, 20 UTC)
+    - cron: '0 * * * *'  # every hour, on the hour (GitHub may start a run a few minutes late)
   workflow_dispatch:       # manual trigger from GitHub UI
 
-# Never run two scrapes at once (a run takes ~15 min)
+# Never run two scrapes at once (a run takes ~15-25 min; a queued one waits for the running one)
 concurrency:
   group: scrape
   cancel-in-progress: false
@@ -38,3 +38,4 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           WORKER_URL: 'https://yamaha-listings.maxgustaw.workers.dev'
           ADMIN_SYNC_SECRET: ${{ secrets.ADMIN_SYNC_SECRET }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
