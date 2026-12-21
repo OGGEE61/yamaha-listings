@@ -1,0 +1,174 @@
+/* ── Sidebar layout (dashboard + table) ──────────────────────────────────
+   Filters live in a left rail; results fill the rest. Radii come from the two
+   shapes in tokens.css (sm for controls, md for panels). */
+
+.layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: var(--sp-6);
+  align-items: start;
+}
+
+.sidebar {
+  position: sticky;
+  top: var(--sp-4);
+  max-height: calc(100vh - 2 * var(--sp-4));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  padding: var(--sp-5);
+  background: var(--navy-800);
+  border: 1px solid var(--white-15);
+  border-radius: var(--radius-md);
+  color: var(--white);
+}
+
+.sidebar-head { display: none; }
+
+.side-section { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+.side-heading {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--blue-300);
+}
+
+.sidebar .filter-group { width: 100%; height: 38px; }
+.sidebar .filter-group input,
+.sidebar .filter-group select { min-width: 0; }
+
+/* Toggles are plain rows here, not boxed chips */
+.sidebar .toggle-container {
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.sidebar .btn-reset-filters {
+  margin: 0;
+  width: 100%;
+  height: 38px;
+  color: var(--white);
+  border-color: var(--white-40);
+}
+.sidebar .btn-reset-filters:hover { background: var(--white); color: var(--brand); }
+
+.sidebar .chart-container {
+  height: 130px;
+  padding: var(--sp-2);
+  background: var(--navy-900);
+  border-radius: var(--radius-sm);
+}
+
+/* ── Results bar ── */
+.results-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+.results-bar .listing-meta { margin: 0; }
+.results-tools { display: flex; align-items: center; gap: var(--sp-2); }
+.results-tools .filter-group { width: 230px; height: 38px; }
+
+.filters-open {
+  display: none;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 38px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--white-40);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--on-page);
+  font: 600 var(--fs-md) var(--font-sans);
+  cursor: pointer;
+}
+.filters-count:not(:empty) {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.active-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.active-filters:not(:empty) { margin-bottom: var(--sp-4); }
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--white-40);
+  border-radius: var(--radius-sm);
+  background: var(--white-15);
+  color: var(--white);
+  font: 600 var(--fs-sm) var(--font-sans);
+  cursor: pointer;
+}
+.filter-chip::after { content: "×"; font-size: 1.1em; opacity: 0.8; }
+.filter-chip:hover { background: var(--white-25, var(--white-40)); }
+
+.sidebar-backdrop { display: none; }
+
+/* ── Phones / narrow: sidebar becomes a drawer ── */
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+
+  .filters-open { display: inline-flex; }
+
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    width: min(320px, 88vw);
+    max-height: none;
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+  }
+  .sidebar-open .sidebar { transform: none; }
+
+  .sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sidebar-title { margin: 0; font-size: var(--fs-lg); }
+  .sidebar-close {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--white-40);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--white);
+    cursor: pointer;
+  }
+
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(3, 13, 36, 0.6);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .sidebar-open .sidebar-backdrop { display: block; opacity: 1; pointer-events: auto; }
+  .sidebar-open { overflow: hidden; }
+
+  .results-tools .filter-group { width: 180px; }
+}

@@ -1,16 +1,50 @@
 /**
  * Small shared UI behaviours (no data logic):
- *  - phone filter toolbar open/close
- *  - re-fit the collapsible price chart when it is opened
+ *  - filter sidebar (drawer on phones) and the removable active-filter chips
  *  - pick the OLX photo size to display
  */
 
-function toggleToolbar() {
-  const toolbar = document.getElementById('toolbar');
+function toggleSidebar(force) {
+  const open = document.body.classList.toggle('sidebar-open', force);
   const button = document.getElementById('toolbarToggle');
-  if (!toolbar || !button) return;
-  const open = toolbar.classList.toggle('is-open');
-  button.setAttribute('aria-expanded', String(open));
+  if (button) button.setAttribute('aria-expanded', String(open));
+}
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleSidebar(false); });
+
+// Chips for every filter that differs from its page default; clicking one resets just that filter.
+function renderActiveFilters() {
+  const box = document.getElementById('activeFilters');
+  if (!box) return;
+  const reload = typeof loadListings === 'function' ? () => loadListings(0) : () => fetchTableListings(0);
+  const chips = [];
+  document.querySelectorAll('#sidebar input, #sidebar select').forEach((el) => {
+    let label = '';
+    if (el.type === 'checkbox') {
+      if (el.checked === el.defaultChecked) return;
+      const name = el.closest('label').querySelector('.toggle-label').textContent.trim();
+      label = el.checked ? name : `Not: ${name}`;
+    } else if (el.value) {
+      label = el.tagName === 'SELECT' ? el.options[el.selectedIndex].text
+        : el.type === 'number' ? `${el.id === 'filterMin' ? 'From' : 'To'} ${el.value} PLN`
+        : `“${el.value}”`;
+    } else return;
+    chips.push({ el, label });
+  });
+  box.replaceChildren(...chips.map(({ el, label }) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'filter-chip';
+    b.textContent = label;
+    b.title = 'Remove filter';
+    b.addEventListener('click', () => {
+      if (el.type === 'checkbox') el.checked = el.defaultChecked; else el.value = '';
+      reload();
+    });
+    return b;
+  }));
+  const count = document.getElementById('filtersCount');
+  if (count) count.textContent = chips.length || '';
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -18,12 +52,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const activeTab = document.querySelector('.nav-tab.active');
   if (activeTab) activeTab.scrollIntoView({ inline: 'center', block: 'nearest' });
 
-  const chartSection = document.getElementById('chartSection');
-  if (!chartSection) return;
-  chartSection.addEventListener('toggle', () => {
-    // Chart.js measured a hidden (0px) canvas while collapsed; re-measure on open.
-    if (chartSection.open && typeof priceChart !== 'undefined' && priceChart) priceChart.resize();
-  });
 });
 
 // Overflow menus on cards: close when clicking anywhere else

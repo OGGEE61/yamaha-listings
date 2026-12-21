@@ -74,9 +74,9 @@ async function loadListings(page = 0) {
     renderStats(stats);
     const chartPrices = (stats.prices && stats.prices.length > 0) ? stats.prices : (listings ? listings.map(l => l.price).filter(Boolean) : []);
     renderPriceChart(chartPrices);
-    setText('listingMeta', `Showing ${listings.length} of ${total} listings`);
     renderListings(listings);
     renderPagination(total, page);
+    renderActiveFilters();
 
   } catch (err) {
     console.warn('[Dashboard] Listings API failed, trying /listings.json fallback...', err);
@@ -207,11 +207,10 @@ function onModelChange() {
 // ──────────────────────────────────────────────
 
 function renderStats(stats) {
-  setText('statTotal',    stats.total || 0);
-  setText('statAvg',      stats.avgPrice ? formatPrice(stats.avgPrice) : '—');
-  setText('statMin',      stats.minPrice ? formatPrice(stats.minPrice) : '—');
-  setText('statMax',      stats.maxPrice ? formatPrice(stats.maxPrice) : '—');
-  setText('statNewToday', stats.newToday || 0);
+  const parts = [`${stats.total || 0} listings`];
+  if (stats.avgPrice) parts.push(`avg ${formatPrice(stats.avgPrice)}`);
+  if (stats.newToday) parts.push(`${stats.newToday} new today`);
+  setText('listingMeta', parts.join(' · '));
 }
 
 function renderPriceChart(rawPrices) {
@@ -576,28 +575,6 @@ function renderPagination(total, page) {
 // ──────────────────────────────────────────────
 // HELPERS
 // ──────────────────────────────────────────────
-
-async function triggerScrape() {
-  const statusPill = document.getElementById('scrapeStatus');
-  const btn = document.getElementById('btnScrape');
-  
-  if (statusPill) {
-    statusPill.innerHTML = `<span class="status-dot running"></span><span class="status-label">Refreshing...</span>`;
-  }
-  if (btn) btn.disabled = true;
-
-  try {
-    await loadListings(0);
-    showToast('Listings refreshed', 'success');
-  } catch (err) {
-    if (statusPill) {
-      statusPill.innerHTML = `<span class="status-dot error"></span><span class="status-label">Error</span>`;
-    }
-    showToast('Failed to refresh data', 'error');
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
 
 // CV parts are stored with Polish labels; show them in English
 function partLabel(p) {

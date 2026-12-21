@@ -99,7 +99,7 @@ body {
   gap: var(--sp-2);
   padding: 7px 14px;
   border: 1px solid var(--white-20);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   background: var(--white-10);
   color: var(--white);
   font-size: var(--fs-sm);
@@ -142,7 +142,7 @@ body {
   gap: var(--sp-2);
   padding: var(--sp-2) 18px;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   background: var(--white);
   color: var(--brand);
   font-family: var(--font-display);
@@ -176,7 +176,7 @@ body {
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-4);
   border: 1px solid var(--white-35);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   background: var(--white-10);
   color: var(--white);
   font-family: var(--font-sans);
@@ -438,7 +438,7 @@ body {
   display: inline-block;
   min-width: 20px;
   padding: 0 6px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   background: var(--white-20);
   color: inherit;
   font-size: var(--fs-xs);

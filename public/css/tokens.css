@@ -142,9 +142,11 @@
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;  --sp-10: 40px;
 
   /* ── 5. SHAPE + DEPTH ─────────────────────────────────────────────────── */
-  --radius-sm:   6px;     /* inputs, buttons */
-  --radius-md:   10px;    /* panels */
-  --radius-lg:   14px;    /* cards, modals */
+  /* Two shapes only: controls (inputs, buttons, toggles, chips, badges) and surfaces (panels, cards, modals).
+     --radius-pill is kept for the track of an on/off switch; do not use it for buttons or labels. */
+  --radius-sm:   8px;
+  --radius-md:   12px;
+  --radius-lg:   12px;
   --radius-pill: 999px;
 
   --shadow-sm: 0 1px 2px rgba(0, 10, 40, 0.25);
@@ -171,6 +173,6 @@
   --red:            var(--red-500);
   --purple:         var(--purple-500);
   --border-bright:  var(--border-strong);
-  --radius-xl:      18px;
+  --radius-xl:      var(--radius-lg);
   --shadow:         none;
 }
