@@ -16,7 +16,7 @@ html {
 
 body {
   background: var(--page-bg);
-  color: var(--text);
+  color: var(--on-page);
   font-family: var(--font-sans);
   font-size: var(--fs-base);
   line-height: 1.6;

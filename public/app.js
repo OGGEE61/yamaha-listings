@@ -272,10 +272,10 @@ function renderPriceChart(rawPrices) {
     
     // Yamaha Racing Blue gradient
     const gradient = ctx.createLinearGradient(0, 0, 0, 260);
-    gradient.addColorStop(0, 'rgba(59, 130, 246, 0.90)');
-    gradient.addColorStop(1, 'rgba(30, 64, 175, 0.25)');
+    gradient.addColorStop(0, '#0032a0');
+    gradient.addColorStop(1, 'rgba(0, 50, 160, 0.55)');
 
-    Chart.defaults.color = '#cbd5e1';
+    Chart.defaults.color = '#111111';
     Chart.defaults.font.family = 'Inter, sans-serif';
 
     priceChart = new Chart(ctx, {
@@ -286,11 +286,11 @@ function renderPriceChart(rawPrices) {
           label: 'Listings',
           data: data,
           backgroundColor: gradient,
-          borderColor: 'rgba(147, 197, 253, 0.5)',
+          borderColor: '#0032a0',
           borderWidth: 1,
           borderRadius: 6,
           borderSkipped: false,
-          hoverBackgroundColor: '#ffffff'
+          hoverBackgroundColor: '#000000'
         }]
       },
       options: {
@@ -307,13 +307,13 @@ function renderPriceChart(rawPrices) {
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: 'rgba(10, 23, 56, 0.95)',
+            backgroundColor: 'rgba(0, 0, 0, 0.95)',
             titleColor: '#ffffff',
-            bodyColor: '#93c5fd',
+            bodyColor: '#ffffff',
             titleFont: { size: 13, weight: 'bold' },
             bodyFont: { size: 14 },
             padding: 12,
-            borderColor: 'rgba(59, 130, 246, 0.4)',
+            borderColor: 'rgba(255, 255, 255, 0.4)',
             borderWidth: 1,
             displayColors: false,
             callbacks: {
@@ -326,21 +326,27 @@ function renderPriceChart(rawPrices) {
         scales: {
           y: {
             beginAtZero: true,
+            display: false,
             ticks: {
               stepSize: 1,
               precision: 0,
               color: '#94a3b8',
               font: { family: 'Inter, sans-serif', size: 12 }
             },
-            grid: { color: 'rgba(255, 255, 255, 0.06)' },
+            grid: { display: false },
             border: { display: false }
           },
           x: {
             ticks: {
-              color: '#cbd5e1',
-              font: { family: 'Inter, sans-serif', size: 12, weight: '500' },
+              // A label on about every 5th bar (bar start, in thousands); the tooltip gives the exact bracket.
+              callback(value, index, ticks) {
+                if (index % Math.ceil(ticks.length / 5) !== 0) return '';
+                return String(this.getLabelForValue(value)).split(' - ')[0];
+              },
+              color: '#111111',
+              font: { family: 'Inter, sans-serif', size: 11, weight: '500' },
               maxRotation: 0,
-              autoSkip: true
+              autoSkip: false
             },
             grid: { display: false },
             border: { display: false }
@@ -798,7 +804,7 @@ function renderListingModalData(l, priceHistory = []) {
     </div>
     <div class="modal-spec-item">
       <span class="modal-spec-label">Iconic Blue:</span>
-      <span class="modal-spec-value" style="color:${l.iconic_blue === 1 ? '#60a5fa' : '#94a3b8'}">${l.iconic_blue === 1 ? 'Factory blue detected' : 'None / blue absent'}</span>
+      <span class="modal-spec-value" style="color:${l.iconic_blue === 1 ? '#ffffff' : '#94a3b8'}">${l.iconic_blue === 1 ? 'Factory blue detected' : 'None / blue absent'}</span>
     </div>
   `;
 

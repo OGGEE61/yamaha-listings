@@ -9,12 +9,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/tokens.css?v=7" />
-  <link rel="stylesheet" href="css/base.css?v=7" />
-  <link rel="stylesheet" href="css/components.css?v=7" />
-  <link rel="stylesheet" href="css/table.css?v=6" />
+  <link rel="stylesheet" href="css/tokens.css?v=11" />
+  <link rel="stylesheet" href="css/base.css?v=10" />
+  <link rel="stylesheet" href="css/components.css?v=10" />
+  <link rel="stylesheet" href="css/table.css?v=8" />
   <link rel="stylesheet" href="css/modals.css?v=8" />
-  <link rel="stylesheet" href="css/layout.css?v=1" />
+  <link rel="stylesheet" href="css/layout.css?v=6" />
 </head>
 <body>
   <!-- Header -->
@@ -324,7 +324,7 @@
 
         const iconicCell = `
           <div class="iconic-cell-box">
-            <div style="display:flex; align-items:center; gap:6px;">
+            <div style="display:flex; flex-direction:column; align-items:flex-start; gap:6px;">
               ${iconicBadgeHtml}
               <button class="btn-edit-qual" onclick="openQualModal('${item.id}')" title="Manualna korekta kwalifikacji Iconic Blue i dodanie tagu">
                 <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
@@ -361,7 +361,7 @@
             <td>${iconicCell}</td>
             <td>
               <div class="table-actions-cell">
-                <button class="btn-table-cv" style="background:rgba(30,80,200,0.25);color:#93c5fd;border-color:rgba(96,165,250,0.4);font-weight:700;" onclick="openListingDetailModal('${item.id}')" title="Open listing details">
+                <button class="btn-table-cv" style="background:var(--brand);color:#fff;border-color:var(--white-40);font-weight:700;" onclick="openListingDetailModal('${item.id}')" title="Open listing details">
                   Details
                 </button>
                 <a href="${item.url}" target="_blank" rel="noopener" class="btn-table-open" title="Open in new tab">
@@ -731,7 +731,7 @@
               <div class="bielik-panel-header">
                 <div class="bielik-title-group">
                   <div class="bielik-logo-icon">
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#60a5fa" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
                   </div>
                   <div>
                     <h3 class="bielik-title">Bielik AI — Second Verification Layer &amp; Expert</h3>
@@ -883,7 +883,7 @@
         <div class="modal-spec-item"><span class="modal-spec-label">Source:</span><span class="modal-spec-value">${l.source || 'OLX.pl'}</span></div>
         <div class="modal-spec-item"><span class="modal-spec-label">First seen:</span><span class="modal-spec-value">${l.first_seen ? new Date(l.first_seen).toLocaleDateString('en-GB') : '—'}</span></div>
         <div class="modal-spec-item"><span class="modal-spec-label">Status:</span><span class="modal-spec-value" style="color:${l.is_active ? '#34d399' : '#f87171'}">${l.is_active ? 'Active' : 'Archived'}</span></div>
-        <div class="modal-spec-item"><span class="modal-spec-label">Iconic Blue:</span><span class="modal-spec-value" style="color:${l.iconic_blue === 1 ? '#60a5fa' : '#94a3b8'}">${l.iconic_blue === 1 ? 'Blue detected' : 'None'}</span></div>
+        <div class="modal-spec-item"><span class="modal-spec-label">Iconic Blue:</span><span class="modal-spec-value" style="color:${l.iconic_blue === 1 ? '#ffffff' : '#94a3b8'}">${l.iconic_blue === 1 ? 'Blue detected' : 'None'}</span></div>
       `;
 
       const historyList = document.getElementById('modalPriceHistoryList');

@@ -18,10 +18,14 @@
   flex-direction: column;
   gap: var(--sp-5);
   padding: var(--sp-5);
-  background: var(--navy-800);
-  border: 1px solid var(--white-15);
+  background: var(--surface);          /* same blue as the cards: one panel colour */
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   color: var(--white);
+  /* controls on the panel: darker well, light text (the defaults are for the light page) */
+  --control-bg: var(--grey-light);
+  --control-text: var(--black);
+  --control-hint: var(--slate-600);
 }
 
 .sidebar-head { display: none; }
@@ -34,10 +38,12 @@
   font-weight: 700;
   letter-spacing: 1px;
   text-transform: uppercase;
-  color: var(--blue-300);
+  color: var(--white-80);
 }
 
-.sidebar .filter-group { width: 100%; height: 38px; }
+.sidebar .filter-group { flex: none; width: 100%; min-width: 0; height: 38px; }
+.sidebar .select-wrapper select { flex: 1; min-width: 0; }
+.sidebar .price-filter-group input[type="number"] { flex: 1; width: 0; }
 .sidebar .filter-group input,
 .sidebar .filter-group select { min-width: 0; }
 
@@ -54,14 +60,14 @@
   width: 100%;
   height: 38px;
   color: var(--white);
-  border-color: var(--white-40);
+  border-color: var(--white-60);
 }
 .sidebar .btn-reset-filters:hover { background: var(--white); color: var(--brand); }
 
 .sidebar .chart-container {
   height: 130px;
   padding: var(--sp-2);
-  background: var(--navy-900);
+  background: var(--grey-light);
   border-radius: var(--radius-sm);
 }
 
@@ -84,7 +90,7 @@
   gap: var(--sp-2);
   height: 38px;
   padding: 0 var(--sp-3);
-  border: 1px solid var(--white-40);
+  border: 1px solid var(--black);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--on-page);
@@ -95,8 +101,8 @@
   min-width: 18px;
   padding: 0 5px;
   border-radius: var(--radius-sm);
-  background: var(--white);
-  color: var(--brand);
+  background: var(--brand);
+  color: var(--white);
   font-size: var(--fs-xs);
   text-align: center;
 }
@@ -110,15 +116,15 @@
   gap: var(--sp-2);
   height: 28px;
   padding: 0 var(--sp-3);
-  border: 1px solid var(--white-40);
+  border: 1px solid var(--brand);
   border-radius: var(--radius-sm);
-  background: var(--white-15);
-  color: var(--white);
+  background: var(--grey-light);
+  color: var(--brand);
   font: 600 var(--fs-sm) var(--font-sans);
   cursor: pointer;
 }
 .filter-chip::after { content: "×"; font-size: 1.1em; opacity: 0.8; }
-.filter-chip:hover { background: var(--white-25, var(--white-40)); }
+.filter-chip:hover { background: var(--brand); color: var(--white); }
 
 .sidebar-backdrop { display: none; }
 
@@ -162,7 +168,7 @@
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgba(3, 13, 36, 0.6);
+    background: var(--scrim-75);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.2s;
@@ -172,3 +178,8 @@
 
   .results-tools .filter-group { width: 180px; }
 }
+
+/* "On" must stand out against the black panel */
+.sidebar .toggle-container input:checked + .toggle-slider { background: var(--white); }
+.sidebar .toggle-container input:checked + .toggle-slider::before { background: var(--brand); }
+.sidebar .toggle-label { color: var(--white); }

@@ -838,7 +838,7 @@
 .listing-meta {
   font-size: var(--fs-base);
   font-weight: 600;
-  color: var(--white);
+  color: var(--on-page);
   margin-bottom: 20px;
 }
 

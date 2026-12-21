@@ -13,24 +13,24 @@
   --brand:        #0032a0;   /* Yamaha racing blue: header, primary actions */
   --brand-hover:  #002680;
   --brand-bright: #1e50c8;
-  --brand-70:     #4d70bd;   /* brand at 70% on white: page background */
-  --brand-50:     #8099d0;   /* brand at 50% on white: form controls on the page */
 
-  --navy-950: #030d24;       /* photo wells, table head */
-  --navy-900: #051438;       /* modal headers, inset panels */
-  --navy-800: #081d4e;       /* modal bodies */
-  --navy-700: #0a2d82;       /* cards (default surface) */
-  --navy-600: #123b9e;       /* card hover */
+  --grey-light: #e5e5e5;     /* fields, chart well, chips: the light grey on the blue panel */
+
+  --navy-950: #000000;       /* photo wells, table head */
+  --navy-900: #000000;       /* modal headers, inset panels */
+  --navy-800: #0a0a0a;       /* modal bodies */
+  --navy-700: #111111;       /* cards (default surface) */
+  --navy-600: #1c1c1c;       /* card hover */
 
   /* Blues */
-  --blue-900: #1e3a8a;
-  --blue-800: #1e40af;
-  --blue-700: #1d4ed8;
-  --blue-600: #2563eb;
-  --blue-500: #3b82f6;
-  --blue-400: #60a5fa;
-  --blue-300: #93c5fd;
-  --blue-200: #bfdbfe;
+  --blue-900: #0032a0;
+  --blue-800: #0032a0;
+  --blue-700: #002680;
+  --blue-600: #0032a0;
+  --blue-500: #0032a0;
+  --blue-400: #ffffff;
+  --blue-300: #ffffff;
+  --blue-200: #ffffff;
 
   /* Neutrals */
   --slate-100: #f1f5f9;
@@ -59,17 +59,17 @@
   --white-60: rgba(255, 255, 255, 0.65);
   --white-80: rgba(255, 255, 255, 0.78);
 
-  --blue-a15: rgba(59, 130, 246, 0.15);
-  --blue-a25: rgba(59, 130, 246, 0.25);
-  --blue-a40: rgba(59, 130, 246, 0.40);
-  --blue-a55: rgba(59, 130, 246, 0.55);
-  --blue400-a25: rgba(96, 165, 250, 0.25);
-  --blue400-a40: rgba(96, 165, 250, 0.40);
-  --blue400-a55: rgba(96, 165, 250, 0.55);
-  --blue600-a30: rgba(37, 99, 235, 0.30);
-  --blue600-a50: rgba(37, 99, 235, 0.50);
-  --blue300-a30: rgba(147, 197, 253, 0.30);
-  --blue300-a50: rgba(147, 197, 253, 0.50);
+  --blue-a15: rgba(0, 50, 160, 0.15);
+  --blue-a25: rgba(0, 50, 160, 0.25);
+  --blue-a40: rgba(0, 50, 160, 0.40);
+  --blue-a55: rgba(0, 50, 160, 0.55);
+  --blue400-a25: rgba(255, 255, 255, 0.25);
+  --blue400-a40: rgba(255, 255, 255, 0.40);
+  --blue400-a55: rgba(255, 255, 255, 0.55);
+  --blue600-a30: rgba(0, 50, 160, 0.30);
+  --blue600-a50: rgba(0, 50, 160, 0.50);
+  --blue300-a30: rgba(255, 255, 255, 0.30);
+  --blue300-a50: rgba(255, 255, 255, 0.50);
 
   --red-a12: rgba(239, 68, 68, 0.12);
   --red-a25: rgba(239, 68, 68, 0.25);
@@ -82,24 +82,24 @@
   --slate-a15: rgba(148, 163, 184, 0.16);
   --slate-a30: rgba(148, 163, 184, 0.32);
 
-  --inset:      rgba(0, 20, 60, 0.45);    /* sunken panel on a navy surface */
+  --inset:      rgba(0, 0, 0, 0.45);    /* sunken panel on a navy surface */
   --inset-dark: rgba(0, 0, 0, 0.25);
   --inset-ink:  rgba(15, 23, 42, 0.60);
-  --scrim:      rgba(3, 10, 28, 0.85);    /* modal backdrops */
-  --scrim-75:   rgba(0, 10, 30, 0.80);    /* controls floating on photos */
+  --scrim:      rgba(0, 0, 0, 0.85);    /* modal backdrops */
+  --scrim-75:   rgba(0, 0, 0, 0.80);    /* controls floating on photos */
 
   /* ── 2. SEMANTIC ROLES ────────────────────────────────────────────────── */
 
-  /* Page (mid-blue canvas) */
-  --page-bg:        var(--brand-70);
-  --on-page:        var(--white);
-  --control-bg:     var(--brand-50);       /* inputs / toggles that sit on the page */
-  --control-text:   var(--slate-900);
-  --control-hint:   var(--slate-700);
+  /* Page: lighter-blue canvas; header, bike cards and filter panel are Yamaha blue. The whole site is blue + white + black (greys/alphas are mixes of them). */
+  --page-bg:        #4d70bd;
+  --on-page:        var(--black);
+  --control-bg:     var(--grey-light);       /* inputs / toggles that sit on the page */
+  --control-text:   var(--black);
+  --control-hint:   var(--slate-600);
 
   /* Surfaces (dark navy components) */
-  --surface:        var(--navy-700);
-  --surface-hover:  var(--navy-600);
+  --surface:        var(--brand);
+  --surface-hover:  var(--brand-hover);
   --surface-sunken: var(--navy-900);
   --surface-modal:  var(--navy-800);
   --surface-media:  var(--navy-950);
@@ -110,12 +110,12 @@
   --text:           var(--white);          /* on surfaces */
   --text-2:         var(--slate-300);
   --text-muted:     var(--slate-500);
-  --text-accent:    var(--blue-300);       /* small labels on navy */
+  --text-accent:    var(--white-80);       /* small labels on navy */
 
   --accent:         var(--white);          /* highlight on dark */
   --accent-glow:    var(--white-35);
-  --action:         var(--blue-600);       /* primary action fill on dark */
-  --action-hover:   var(--blue-700);
+  --action:         var(--brand);       /* primary action fill on dark */
+  --action-hover:   var(--brand-hover);
   --focus-ring:     var(--white-35);
 
   --success: var(--green-500);
@@ -152,9 +152,9 @@
   --shadow-sm: 0 1px 2px rgba(0, 10, 40, 0.25);
   --shadow-md: 0 6px 18px rgba(0, 20, 80, 0.28);
   --shadow-lg: 0 14px 34px rgba(0, 20, 80, 0.38);
-  --shadow-header: 0 2px 12px rgba(0, 20, 80, 0.20);
+  --shadow-header: 0 1px 0 var(--white-15);
   --shadow-text: 0 1px 6px rgba(0, 0, 0, 0.55);
-  --photo-fade: linear-gradient(to top, rgba(3, 10, 28, 0.88), rgba(3, 10, 28, 0));
+  --photo-fade: linear-gradient(to top, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0));
   --shadow-modal: 0 25px 60px rgba(0, 0, 0, 0.70);
 
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
@@ -162,7 +162,7 @@
   /* ── 6. LEGACY ALIASES (kept so inline JS style strings keep working) ── */
   --bg-card:        var(--surface);
   --bg-card-hover:  var(--surface-hover);
-  --bg-dark-blue:   var(--navy-700);
+  --bg-dark-blue:   var(--surface);
   --bg-page:        var(--page-bg);
   --bg-bright-blue: var(--page-bg);
   --text-primary:   var(--text);
