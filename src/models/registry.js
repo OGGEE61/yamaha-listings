@@ -111,6 +111,9 @@ function fold(x) {
 function matchModel(title, desc = '') {
   const t = title, d = desc;
   if (BIG_TWIN.test(t)) return null;
+  // A quad or pit bike word anywhere in the title means the ad is not (only) a bike we track, even when it also
+  // names one ("zamiana na quad", a dealer listing quads too). We prefer losing the odd real bike to a polluted database.
+  if (NOT_A_MOTORCYCLE.test(t) && !BANSHEE.test(t)) return null;
 
   const explicit = MODELS.filter(m => m.match && !m.fallback);
   for (const m of explicit) {
@@ -122,10 +125,6 @@ function matchModel(title, desc = '') {
     }
     return m;
   }
-
-  // Only the vague DT/XT/TT/IT fallback can pull in a quad or pit bike. A title that names a tracked model
-  // outright (YZ 250, WR 250, Tenere 700...) is that bike, even if it also says "quad" ("zamiana na quad").
-  if (NOT_A_MOTORCYCLE.test(t) && !BANSHEE.test(t)) return null;
 
   // The old generic 125/85cc rejection never applied to the vintage fallback, so it needs no check here.
   return MODELS.find(m => m.fallback && m.match.test(t)) || null;
