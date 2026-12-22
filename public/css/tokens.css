@@ -92,7 +92,7 @@
 
   /* Page: lighter-blue canvas; header, bike cards and filter panel are Yamaha blue. The whole site is blue + white + black (greys/alphas are mixes of them). */
   --page-bg:        #4d70bd;
-  --on-page:        var(--black);
+  --on-page:        var(--white);
   --control-bg:     var(--grey-light);       /* inputs / toggles that sit on the page */
   --control-text:   var(--black);
   --control-hint:   var(--slate-600);
