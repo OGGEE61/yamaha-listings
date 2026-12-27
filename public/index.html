@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="css/base.css?v=10" />
   <link rel="stylesheet" href="css/components.css?v=12" />
   <link rel="stylesheet" href="css/modals.css?v=12" />
-  <link rel="stylesheet" href="css/layout.css?v=8" />
+  <link rel="stylesheet" href="css/layout.css?v=9" />
 </head>
 <body>
   <!-- Header -->
@@ -122,6 +122,11 @@
           <span class="toggle-slider"></span>
           <span class="toggle-label">Include past listings</span>
           </label>
+          <label class="toggle-container" title="Only sold or removed listings, most recently gone first, with their last asking price">
+          <input type="checkbox" id="filterGone" onchange="loadListings()">
+          <span class="toggle-slider"></span>
+          <span class="toggle-label">Recently gone</span>
+          </label>
                     <label class="toggle-container" title="Only bikes with plastics/rims in Yamaha Icon Blue (detected from photo)">
           <input type="checkbox" id="filterIconicBlue" checked onchange="loadListings()">
           <span class="toggle-slider"></span>
@@ -210,10 +215,10 @@
   <!-- Listing Detail & Bielik AI Modal -->
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="ui.js?v=5"></script>
+  <script src="ui.js?v=6"></script>
   <script src="admin.js?v=1"></script>
-  <script src="cv-heatmap.js?v=4"></script>
-  <script src="listing-modal.js?v=1"></script>
-  <script src="app.js?v=16"></script>
+  <script src="cv-heatmap.js?v=5"></script>
+  <script src="listing-modal.js?v=2"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>

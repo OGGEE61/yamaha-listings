@@ -55,6 +55,7 @@ function buildParams() {
   if (val('filterSource')) params.set('source', val('filterSource'));
   if (on('excludeTenere')) params.set('excludeTenere', 'true');
   if (on('showInactive')) params.set('activeOnly', 'false');
+  if (on('filterGone')) params.set('gone', 'true');
   if (on('filterIconicBlue')) params.set('iconicBlue', 'true');
   if (on('filterHitl')) params.set('hitlOnly', 'true');
   if (on('filterHideParts')) params.set('hideParts', 'true');
@@ -234,13 +235,15 @@ function renderSinceVisit(info) {
   const parts = [];
   if (info.newCount) parts.push(`<b>${info.newCount}</b> new`);
   if (info.cheaperCount) parts.push(`<b>${info.cheaperCount}</b> cheaper`);
-  if (info.goneCount) parts.push(`<b>${info.goneCount}</b> gone`);
+  if (info.goneCount) parts.push(`<button type="button" class="since-link" title="Show the listings that went away"><b>${info.goneCount}</b> gone</button>`);
   const when = new Date(info.since).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   box.innerHTML = `<span>Since your last visit <span class="since-when">(${when})</span>: ${parts.join(' · ')}</span>`
     + (changed ? `<button type="button" class="since-btn">${toggle.checked ? 'Show all' : 'Show what changed'}</button>` : '');
   box.hidden = false;
   const btn = box.querySelector('.since-btn');
   if (btn) btn.onclick = () => { toggle.checked = !toggle.checked; loadListings(0); };
+  const goneLink = box.querySelector('.since-link');
+  if (goneLink) goneLink.onclick = () => { document.getElementById('filterGone').checked = true; loadListings(0); };
 }
 
 // When nothing matches, say which switched-on filter is hiding bikes and offer to turn it off.
@@ -505,8 +508,10 @@ function renderListings(listings) {
       const aging = window.cvHeatmapEngine
         ? window.cvHeatmapEngine.getInactiveAging(l.last_seen || l.first_seen)
         : { grayscale: 85, opacity: 0.52, days: 30, label: 'long ago' };
-      cardStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
-      inactiveBadge = `<span class="listing-inactive-badge" title="Listing inactive for ${aging.days} days (last seen: ${aging.label})">Inactive · seen ${aging.label}</span>`;
+      // In the "Recently gone" view every card is gone, so fading them all would only make the page dull
+      if (!document.getElementById('filterGone')?.checked) cardStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
+      const onMarket = daysOnMarket(l);
+      inactiveBadge = `<span class="listing-inactive-badge" title="Last listed ${formatLocalDate(l.last_seen || l.first_seen)}${l.price ? `, last asking price ${formatPrice(l.price)}` : ''}">Gone ${timeAgo(l.last_seen || l.first_seen)}${onMarket != null ? ` · was for sale ${onMarket} d` : ''}</span>`;
     }
 
     // Colour-check result: one badge pinned to the photo (parts live in its tooltip)

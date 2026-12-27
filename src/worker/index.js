@@ -223,6 +223,8 @@ export default {
         const category      = searchParams.get('category');
         const excludeTenere = searchParams.get('excludeTenere') === 'true';
         const activeOnly    = searchParams.get('activeOnly') !== 'false';
+        // "Recently gone": only sold / removed listings, most recently gone first (last_seen = last time it was listed)
+        const goneOnly      = searchParams.get('gone') === 'true';
         const iconicBlue    = searchParams.get('iconicBlue') === 'true';
         const hitlOnly      = searchParams.get('hitlOnly') === 'true';
         const hideParts     = searchParams.get('hideParts') === 'true';
@@ -304,7 +306,8 @@ export default {
           where.push(`(${IS_NEW_SINCE} OR ${IS_CHEAPER_SINCE})`);
           params.push(since, since);
         }
-        if (activeOnly) where.unshift('is_active = 1');
+        if (goneOnly) where.unshift('is_active = 0');
+        else if (activeOnly) where.unshift('is_active = 1');
         const whereClause = where.length ? 'WHERE ' + where.join(' AND ') : '';
 
         // Sort order is chosen from a fixed whitelist (never interpolated from user input).
@@ -319,7 +322,8 @@ export default {
           year_desc:   'year IS NULL, year DESC, cc DESC, first_seen DESC',
           price_drop:  'COALESCE(peak_price - price, 0) DESC, first_seen DESC',
         };
-        const orderBy = `is_active DESC, COALESCE(is_parts, 0) ASC, ${SORTS[sort] || SORTS.recommended}`;
+        const sortSql = goneOnly && (sort === 'recommended' || !SORTS[sort]) ? 'last_seen DESC' : (SORTS[sort] || SORTS.recommended);
+        const orderBy = `is_active DESC, COALESCE(is_parts, 0) ASC, ${sortSql}`;
 
         // Query listings for current page
         // peak_price / price_points let the cards show "was X, now Y" without a request per listing.
@@ -504,7 +508,7 @@ export default {
       // ──────────────────────────────────────────────
       if (pathname === '/api/price-guide') {
         const { results } = await env.DB.prepare(
-          `SELECT id, model, year, price FROM listings
+          `SELECT id, model, year, price, title FROM listings
            WHERE price IS NOT NULL AND year IS NOT NULL AND COALESCE(is_parts, 0) = 0`
         ).all();
         return new Response(JSON.stringify(results || []), {
@@ -793,7 +797,7 @@ export default {
         }
 
         const payload = await request.json();
-        const { listings = [], run, inactiveUrls } = payload;
+        const { listings = [], run, inactiveUrls, confirmedUrls } = payload;
         const now = new Date().toISOString();
 
         // Fetch rejected listings so we NEVER re-insert them into D1
@@ -811,6 +815,13 @@ export default {
           for (const r of results || []) knownIds.add(r.id);
         }
         const newIds = [];
+
+        // Watched listings whose asking price drops in this sync, reported back for a Discord alert
+        const { results: watchedRows } = await env.DB.prepare(
+          'SELECT l.id, l.price FROM watchlist w JOIN listings l ON l.id = w.listing_id WHERE l.price IS NOT NULL'
+        ).all();
+        const watchedPrice = new Map((watchedRows || []).map(r => [r.id, r.price]));
+        const cheaperWatched = [];
 
         const statements = [];
 
@@ -830,6 +841,10 @@ export default {
             continue; // Skip blacklisted listing
           }
           if (!knownIds.has(id) && !newIds.includes(id)) newIds.push(id);
+          if (item.price != null && watchedPrice.has(id) && item.price < watchedPrice.get(id)) {
+            cheaperWatched.push({ id, oldPrice: watchedPrice.get(id), newPrice: item.price });
+            watchedPrice.delete(id); // a listing seen twice in one run is reported once
+          }
           statements.push(
             env.DB.prepare(`
               INSERT INTO listings (
@@ -918,6 +933,17 @@ export default {
         // Deactivation is driven only by inactiveUrls (listings the scraper confirmed gone on OLX).
         // A listing merely missing from a run may just have slid to a later search page.
 
+        // 4. Listings missing from the search results but confirmed live on their own page: they were seen now
+        if (Array.isArray(confirmedUrls)) {
+          const urls = confirmedUrls.filter(u => typeof u === 'string');
+          for (let i = 0; i < urls.length; i += 90) {
+            const chunk = urls.slice(i, i + 90);
+            statements.push(
+              env.DB.prepare(`UPDATE listings SET last_seen = ? WHERE is_active = 1 AND url IN (${chunk.map(() => '?').join(',')})`).bind(now, ...chunk)
+            );
+          }
+        }
+
         // Cloudflare D1 batch execution
         const chunkSize = 80;
         for (let i = 0; i < statements.length; i += chunkSize) {
@@ -925,7 +951,7 @@ export default {
           await env.DB.batch(chunk);
         }
 
-        return new Response(JSON.stringify({ success: true, processed: listings.length, newIds }), {
+        return new Response(JSON.stringify({ success: true, processed: listings.length, newIds, cheaperWatched }), {
           headers: { 'Content-Type': 'application/json', ...corsHeaders }
         });
       }
@@ -937,7 +963,6 @@ export default {
         const [listingsRes, lastRunRes] = await Promise.all([
           env.DB.prepare('SELECT * FROM listings ORDER BY is_active DESC, cc DESC, first_seen DESC').all(),
           env.DB.prepare('SELECT finished_at, started_at FROM scrape_runs ORDER BY id DESC LIMIT 1').first(),
-          sqlSince ? env.DB.prepare(sqlSince).bind(since, since, since, ...filterParams).first() : null,
         ]);
 
         const listings = listingsRes.results || [];

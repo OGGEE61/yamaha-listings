@@ -283,7 +283,7 @@
     const opacity = +(0.88 - factor * 0.48).toFixed(2);
 
     let label = `${days} days ago`;
-    if (days === 0) label = 'dzisiaj';
+    if (days === 0) label = 'today';
     else if (days === 1) label = 'yesterday';
     else if (days >= 60) label = `over 2 months ago (${days}d)`;
 

@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node src/server/server.js",
     "dev": "node src/server/server.js",
+    "test": "node --test tests/*.test.js",
     "scrape": "node src/scraper/scraper.js",
     "color-check": "node src/ai/vision.js",
     "deploy": "npx wrangler deploy",

@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="css/components.css?v=12" />
   <link rel="stylesheet" href="css/table.css?v=12" />
   <link rel="stylesheet" href="css/modals.css?v=12" />
-  <link rel="stylesheet" href="css/layout.css?v=8" />
+  <link rel="stylesheet" href="css/layout.css?v=9" />
 </head>
 <body>
   <!-- Header -->
@@ -116,6 +116,11 @@
           <span class="toggle-slider"></span>
           <span class="toggle-label">Include past listings</span>
           </label>
+          <label class="toggle-container" title="Only sold or removed listings, most recently gone first, with their last asking price">
+          <input type="checkbox" id="filterGone" onchange="fetchTableListings(0)">
+          <span class="toggle-slider"></span>
+          <span class="toggle-label">Recently gone</span>
+          </label>
                     <label class="toggle-container" title="Only bikes with plastics/rims in Yamaha Icon Blue (detected from photo)">
           <input type="checkbox" id="filterIconicBlue" checked onchange="fetchTableListings(0)">
           <span class="toggle-slider"></span>
@@ -191,10 +196,10 @@
     <span>· Live data, filtered on the server</span>
   </footer>
 
-  <script src="ui.js?v=5"></script>
+  <script src="ui.js?v=6"></script>
   <script src="admin.js?v=1"></script>
-  <script src="cv-heatmap.js?v=4"></script>
-  <script src="listing-modal.js?v=1"></script>
+  <script src="cv-heatmap.js?v=5"></script>
+  <script src="listing-modal.js?v=2"></script>
   <script>
     const PAGE_SIZE = 50;
     let currentPage = 0;
@@ -206,6 +211,7 @@
       document.getElementById('sortBy').value = 'recommended';
       document.getElementById('filterTwoStroke').checked = false;
       document.getElementById('showInactive').checked = false;
+      document.getElementById('filterGone').checked = false;
       document.getElementById('filterIconicBlue').checked = true;
       document.getElementById('filterHitl').checked = false;
       fetchTableListings(0);
@@ -226,6 +232,7 @@
       const category = document.getElementById('filterCategory').value;
       const source = document.getElementById('filterSource') ? document.getElementById('filterSource').value : '';
       const showInactive = document.getElementById('showInactive').checked;
+      const goneOnly = document.getElementById('filterGone').checked;
       const iconicBlue = document.getElementById('filterIconicBlue').checked;
       const hitlOnly = document.getElementById('filterHitl') ? document.getElementById('filterHitl').checked : false;
       const sortBy = document.getElementById('sortBy').value;
@@ -241,6 +248,7 @@
       if (category) params.set('category', category);
       if (source) params.set('source', source);
       if (showInactive) params.set('activeOnly', 'false');
+      if (goneOnly) params.set('gone', 'true');
       if (iconicBlue) params.set('iconicBlue', 'true');
       if (hitlOnly) params.set('hitlOnly', 'true');
       if (sortBy && sortBy !== 'recommended') params.set('sort', sortBy);
@@ -293,8 +301,9 @@
           const aging = window.cvHeatmapEngine
             ? window.cvHeatmapEngine.getInactiveAging(item.last_seen || item.first_seen)
             : { grayscale: 80, opacity: 0.55, label: 'long ago' };
-          rowStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
-          statusBadge = `<span class="status-badge inactive" title="Last seen: ${aging.label}">Inactive (${aging.label})</span>`;
+          if (!document.getElementById('filterGone').checked) rowStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
+          const onMarket = daysOnMarket(item);
+          statusBadge = `<span class="status-badge inactive" title="Last listed ${formatLocalDate(item.last_seen || item.first_seen)}">Gone ${timeAgo(item.last_seen || item.first_seen)}${onMarket != null ? ` · was for sale ${onMarket} d` : ''}</span>`;
         }
 
         // Iconic Blue qualification with manual override and tag

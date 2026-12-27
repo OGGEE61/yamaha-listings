@@ -212,6 +212,16 @@
   cursor: pointer;
 }
 .since-btn:hover { background: var(--white); color: var(--brand); }
+.since-link {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
 
 /* Empty results: which switches to turn off */
 .empty-suggestions {

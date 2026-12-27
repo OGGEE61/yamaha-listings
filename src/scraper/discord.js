@@ -63,4 +63,29 @@ async function announceNewListings(listings, newIds, webhookUrl = process.env.DI
   return { announced: shown.length };
 }
 
-module.exports = { announceNewListings, alertEmbed };
+// A starred (watchlist) listing got cheaper. The Worker compares prices during the sync and returns
+// `cheaperWatched: [{ id, oldPrice, newPrice }]`; any model counts, since the bike was starred on purpose.
+async function announceCheaperWatched(listings, drops, webhookUrl = process.env.DISCORD_WEBHOOK_URL) {
+  const byId = new Map(listings.map(l => [l.id, l]));
+  const found = drops.filter(d => byId.has(d.id));
+  if (!found.length) return { announced: 0 };
+  if (!webhookUrl) {
+    console.log(`[Discord] ${found.length} watched listing(s) got cheaper, but DISCORD_WEBHOOK_URL is not set – nothing sent`);
+    return { announced: 0, skipped: true };
+  }
+  const pln = n => `${Number(n).toLocaleString('pl-PL')} PLN`;
+  const shown = found.slice(0, MAX_ALERTS_PER_RUN);
+  await post(webhookUrl, {
+    content: shown.length === 1 ? 'A watched bike got cheaper' : `${found.length} watched bikes got cheaper`,
+    embeds: shown.map(d => {
+      const embed = alertEmbed(byId.get(d.id));
+      const rest = embed.description.split(' · ').slice(1);
+      embed.description = [`~~${pln(d.oldPrice)}~~ → **${pln(d.newPrice)}** (−${pln(d.oldPrice - d.newPrice)})`, ...rest].join(' · ');
+      return embed;
+    }),
+  });
+  console.log(`[Discord] announced ${shown.length} watched listing price drop(s)`);
+  return { announced: shown.length };
+}
+
+module.exports = { announceNewListings, announceCheaperWatched, alertEmbed };

@@ -130,6 +130,12 @@ function setText(id, val) {
   if (el) el.textContent = val;
 }
 
+// Whole days between first and last time we saw the listing (null without both dates)
+function daysOnMarket(l) {
+  if (!l.first_seen || !l.last_seen) return null;
+  return Math.max(0, Math.round((new Date(l.last_seen) - new Date(l.first_seen)) / 864e5));
+}
+
 // "↓ 4,000 PLN (−11%)" when the asking price is below the highest price we recorded
 function priceDropBadge(l) {
   if (!l.price || !l.peak_price || l.peak_price <= l.price) return '';
@@ -138,8 +144,28 @@ function priceDropBadge(l) {
   return `<span class="price-drop" title="Was ${formatPrice(l.peak_price)} at its highest, now ${formatPrice(l.price)}">↓ ${formatPrice(drop)}${pct ? ` (−${pct}%)` : ''}</span>`;
 }
 
-// ── Fair price: median asking price of similar bikes (same model, model year within ±2) ──
+// ── New from a dealer: priced from the dealer's list, not the used market ──
+// Next year's model, or a title that says new / dealer / demo / 5-year warranty / "od ręki" (in stock).
+// "jak nowa" (like new), "salon PL" (first sold in Poland) and a plain "gwarancja" describe used bikes.
+const DEALER_NEW = [
+  /\bdealer\b/i,
+  /nowość/i,
+  /fabrycznie\s+now/i,
+  /\bod\s+ręki\b/i,
+  /\bdemo\b|demonstracyjn/i,
+  /\b5\s+lat\s+(gw|gwarancji)\b/i,
+  /\bsalon\s+(?!pl\b|polska\b)[a-ząćęłńóśźż]/i,
+  /(?<!jak\s)(?<![a-ząćęłńóśźż])now[ya](?=\s*(model|\d{4}|yamaha|[|!*,.)–-]|$))/i,
+];
+
+function isDealerNew(l) {
+  if (l.year && Number(l.year) > new Date().getFullYear()) return true;
+  return DEALER_NEW.some((re) => re.test(l.title || ''));
+}
+
+// ── Fair price: median asking price of similar used bikes (same model, model year within ±2) ──
 // Uses every whole bike we have recorded, sold ones included; needs at least 4 to say anything.
+// Dealer-new bikes are neither priced against nor counted in the used market.
 
 let priceGuide = null;
 let priceGuidePromise = null;
@@ -155,10 +181,10 @@ function loadPriceGuide() {
 }
 
 function fairPrice(l) {
-  if (!priceGuide || !l.price || !l.year || !l.model || l.is_parts === 1) return null;
+  if (!priceGuide || !l.price || !l.year || !l.model || l.is_parts === 1 || isDealerNew(l)) return null;
   const year = Number(l.year);
   const prices = priceGuide
-    .filter((r) => r.id !== l.id && r.model === l.model && Math.abs(Number(r.year) - year) <= 2)
+    .filter((r) => r.id !== l.id && r.model === l.model && Math.abs(Number(r.year) - year) <= 2 && !isDealerNew(r))
     .map((r) => r.price)
     .sort((a, b) => a - b);
   if (prices.length < 4) return null;
@@ -174,6 +200,7 @@ function fairPriceSentence(l, f) {
 
 // Card chip, only when the gap is big enough to matter
 function fairPriceChip(l) {
+  if (isDealerNew(l)) return '<span class="chip chip--muted" title="Looks new from a dealer (from the title or model year), so it is not compared with used-bike prices">New from dealer</span>';
   const f = fairPrice(l);
   if (!f || Math.abs(f.diffPct) < 10) return '';
   const below = f.diffPct < 0;

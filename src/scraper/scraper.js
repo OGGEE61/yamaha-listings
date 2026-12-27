@@ -9,7 +9,7 @@ console.log("[DEBUG] scraper.js started");
 
 const cheerio = require('cheerio');
 const { checkListingActive } = require('./active_checker');
-const { announceNewListings } = require('./discord');
+const { announceNewListings, announceCheaperWatched } = require('./discord');
 const { execFileSync } = require('child_process');
 const { matchModel, displacementFor, describe } = require('../models/registry');
 
@@ -512,15 +512,8 @@ async function scrapeAll() {
     return true;
   });
 
-  // Load blacklisted / rejected IDs and URLs so we never fetch details or keep them
-  let rejectedIds = new Set();
-  let rejectedUrls = new Set();
-  try {
-    const db = require('../server/db');
-    const rej = db.getRejectedIds();
-    rejectedIds = rej.ids;
-    rejectedUrls = rej.urls;
-  } catch (_) {}
+  // Blacklisted / rejected listings (kept in D1) are never fetched or kept
+  const { ids: rejectedIds, urls: rejectedUrls } = await fetchRejected();
 
   // Listings already in D1 passed verification before; don't reopen their detail pages every run
   const knownById = new Map((await fetchActiveListings()).map(l => [l.id, l]));
@@ -592,9 +585,14 @@ function fetchActiveListings() {
   if (!activeListingsPromise) {
     activeListingsPromise = (async () => {
       try {
-        const res = await fetch(`${WORKER_URL}/api/listings?limit=500&source=${encodeURIComponent('OLX.pl')}`, { headers: { 'x-sync-secret': process.env.ADMIN_SYNC_SECRET || '' } });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()).listings || [];
+        const all = [];
+        for (let offset = 0; ; offset += 500) { // the API returns at most 500 rows per page
+          const res = await fetch(`${WORKER_URL}/api/listings?limit=500&offset=${offset}&sort=newest&source=${encodeURIComponent('OLX.pl')}`, { headers: { 'x-sync-secret': process.env.ADMIN_SYNC_SECRET || '' } });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const page = (await res.json()).listings || [];
+          all.push(...page);
+          if (page.length < 500) return all;
+        }
       } catch (err) {
         console.warn('[Scraper] Could not load active listings from D1:', err.message);
         activeListingsPromise = null; // allow a retry rather than caching the failure
@@ -605,19 +603,38 @@ function fetchActiveListings() {
   return activeListingsPromise;
 }
 
+// Rejected listings live in D1; the sync skips them too, this only saves fetching their detail pages.
+async function fetchRejected() {
+  try {
+    const res = await fetch(`${WORKER_URL}/api/rejected-listings`, { headers: { 'x-sync-secret': process.env.ADMIN_SYNC_SECRET || '' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = await res.json();
+    return { ids: new Set(rows.map(r => r.id)), urls: new Set(rows.map(r => r.url).filter(Boolean)) };
+  } catch (err) {
+    console.warn('[Scraper] Could not load the blacklist from D1:', err.message);
+    return { ids: new Set(), urls: new Set() };
+  }
+}
+
 // A listing that is missing from a run is NOT necessarily gone (it may just have slid to a later
 // search page). Only deactivate when the live page itself confirms the offer was removed.
-function confirmGone(urls, cap = 40) {
+// Oldest-confirmed first: a listing confirmed live gets last_seen bumped by the sync, so it moves to the back
+// of the queue and every missing listing gets its turn.
+function confirmGone(missing, cap = 40) {
   const gone = [];
-  const toCheck = urls.slice(0, cap);
-  for (const url of toCheck) {
+  const live = [];
+  const queue = [...missing].sort((a, b) => String(a.last_seen || '').localeCompare(String(b.last_seen || '')));
+  let checked = 0;
+  for (const { url } of queue.slice(0, cap)) {
     if (pastBudget(LIVENESS_BUDGET)) { console.log('[Scraper] Time budget reached; remaining liveness checks wait for the next run'); break; }
     const r = checkListingActive(url);
+    checked++;
     console.log(`[Scraper] Liveness check (${r.isActive === true ? 'LIVE' : r.isActive === false ? 'GONE' : 'unknown'}): ${url}`);
     if (r.isActive === false) gone.push(url);
+    if (r.isActive === true) live.push(url);
   }
-  if (urls.length > cap) console.log(`[Scraper] ${urls.length - cap} more missing listings will be checked next run`);
-  return gone;
+  if (queue.length > checked) console.log(`[Scraper] ${queue.length - checked} more missing listings will be checked next run`);
+  return { gone, live };
 }
 
 // OLX deletes a listing's old photo files when the seller re-uploads, and answers 404 with a grey placeholder.
@@ -677,7 +694,7 @@ function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function syncListingsToD1(listings, runStats, inactiveUrls = []) {
+async function syncListingsToD1(listings, runStats, inactiveUrls = [], confirmedUrls = []) {
   const workerUrl = process.env.WORKER_URL || 'https://yamaha-listings.maxgustaw.workers.dev';
   const secret = process.env.ADMIN_SYNC_SECRET;
   if (!secret) throw new Error('ADMIN_SYNC_SECRET env var is required for D1 sync');
@@ -695,6 +712,7 @@ async function syncListingsToD1(listings, runStats, inactiveUrls = []) {
       listings: listings.map(l => ({ ...l, search_url: l.searchUrl || null, valid_until: l.validUntil || null })),
       run: runStats,
       inactiveUrls,
+      confirmedUrls,
     }),
   });
 
@@ -708,7 +726,7 @@ async function syncListingsToD1(listings, runStats, inactiveUrls = []) {
   return result;
 }
 
-module.exports = { scrapeAll, determineYamahaModel, detectParts, cleanTitle, extractYear, extractCC, modelTraits, syncListingsToD1, __test: { scrapeOLX, fetchDetails, photoIsGone, refreshBrokenPhotos } };
+module.exports = { scrapeAll, determineYamahaModel, detectParts, cleanTitle, extractYear, extractCC, modelTraits, syncListingsToD1, __test: { scrapeOLX, fetchDetails, photoIsGone, refreshBrokenPhotos, confirmGone, olxPlaces } };
 
 if (require.main === module) {
   (async () => {
@@ -720,12 +738,13 @@ if (require.main === module) {
 
       const olxUrls = listings.filter(l => l.source === 'OLX.pl').map(l => l.url);
       let inactiveUrls = [];
+      let confirmedUrls = [];
       // Only trust "missing" signals after a healthy run (a blocked/partial scrape finds very little)
       if (listings.length >= 30) {
         const seen = new Set(olxUrls);
-        const missing = (await fetchActiveListings()).filter(l => l.url && !seen.has(l.url)).map(l => l.url);
+        const missing = (await fetchActiveListings()).filter(l => l.url && !seen.has(l.url));
         console.log(`[CLI] ${missing.length} active listings not seen in this run; confirming on OLX...`);
-        inactiveUrls = confirmGone(missing);
+        ({ gone: inactiveUrls, live: confirmedUrls } = confirmGone(missing));
       }
 
       // Sync directly to Cloudflare D1
@@ -737,11 +756,13 @@ if (require.main === module) {
         updated: listings.length
       };
 
+      // A failed sync fails the GitHub run (non-zero exit) so it shows up red, but the steps below still run
       let syncResult = null;
       try {
-        syncResult = await syncListingsToD1(listings, runStats, inactiveUrls);
+        syncResult = await syncListingsToD1(listings, runStats, inactiveUrls, confirmedUrls);
       } catch (err) {
-        console.warn('[CLI] Direct D1 sync failed, checking local DB fallback:', err.message);
+        console.error('[CLI] D1 sync failed:', err.message);
+        process.exitCode = 1;
       }
 
       // Optional local SQLite sync if db exists
@@ -758,6 +779,7 @@ if (require.main === module) {
       // Tell the Discord channel about newly found YZ 250s (a failure here must not fail the run)
       try {
         await announceNewListings(listings, new Set(syncResult?.newIds || []));
+        await announceCheaperWatched(listings, syncResult?.cheaperWatched || []);
       } catch (err) {
         console.error('[CLI] Discord alert failed (scrape results kept):', err.message);
       }

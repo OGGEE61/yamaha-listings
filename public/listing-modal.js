@@ -185,7 +185,9 @@ function renderListingModal(l, priceHistory) {
   loadPriceGuide().then(() => {
     if (currentModalListing.id !== l.id) return;
     const fair = fairPrice(l);
-    document.getElementById('modalFairPrice').innerHTML = fair ? fairPriceSentence(l, fair) : '';
+    document.getElementById('modalFairPrice').innerHTML = isDealerNew(l)
+      ? 'Looks <b>new from a dealer</b>, so it is not compared with used-bike prices.'
+      : fair ? fairPriceSentence(l, fair) : '';
   });
 
   document.getElementById('modalExternalLink').href = l.url || '#';
@@ -200,7 +202,8 @@ function renderListingModal(l, priceHistory) {
     ['Location', l.location],
     ['Source', l.source],
     ['First seen', l.first_seen ? `${formatLocalDate(l.first_seen)} (${timeAgo(l.first_seen)})` : null],
-    ['Last confirmed', l.is_active === 0 ? 'No longer listed' : l.last_seen ? timeAgo(l.last_seen) : null],
+    ['Last confirmed', l.is_active === 0 ? `Gone, last listed ${formatLocalDate(l.last_seen)}` : l.last_seen ? timeAgo(l.last_seen) : null],
+    ['On the market', daysOnMarket(l) != null ? `${daysOnMarket(l)} days${l.is_active === 0 && l.price ? `, last asking ${formatPrice(l.price)}` : ''}` : null],
     ['Iconic Blue', l.iconic_blue === 1 ? (l.iconic_blue_verified === 1 ? 'Yes (checked by you)' : 'Yes (AI)') : 'No'],
     ['Parts bike', l.is_parts === 1 ? 'Yes' : null],
   ].filter(([, v]) => v !== null && v !== undefined && v !== '');
