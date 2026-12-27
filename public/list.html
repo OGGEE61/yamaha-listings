@@ -11,10 +11,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/tokens.css?v=12" />
   <link rel="stylesheet" href="css/base.css?v=10" />
-  <link rel="stylesheet" href="css/components.css?v=10" />
-  <link rel="stylesheet" href="css/table.css?v=8" />
-  <link rel="stylesheet" href="css/modals.css?v=8" />
-  <link rel="stylesheet" href="css/layout.css?v=7" />
+  <link rel="stylesheet" href="css/components.css?v=12" />
+  <link rel="stylesheet" href="css/table.css?v=12" />
+  <link rel="stylesheet" href="css/modals.css?v=12" />
+  <link rel="stylesheet" href="css/layout.css?v=8" />
 </head>
 <body>
   <!-- Header -->
@@ -38,17 +38,6 @@
       </nav>
 
       <div class="header-actions">
-        <button class="btn-batch-active" id="btnBatchCheck" onclick="checkVisibleListingsActiveBatch()" title="Check live whether the listings shown still exist on OLX">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
-          <span class="btn-label">Verify statuses (OLX)</span>
-        </button>
-        <button class="btn-scrape" id="btnScrape" onclick="fetchTableListings(currentPage)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="16" height="16">
-            <path d="M23 4v6h-6M1 20v-6h6"/>
-            <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
-          </svg>
-          <span class="btn-label">Refresh</span>
-        </button>
       </div>
     </div>
   </header>
@@ -70,7 +59,7 @@
 
         <div class="side-section">
                     <label class="toggle-container" title="On: two-stroke bikes only. Off: all engines">
-          <input type="checkbox" id="filterTwoStroke" onchange="fetchTableListings(0)">
+          <input type="checkbox" id="filterTwoStroke" onchange="fetchTableListings(0)" data-off-label="All engines">
           <span class="toggle-slider"></span>
           <span class="toggle-label">2T only</span>
           </label>
@@ -158,6 +147,7 @@
             <option value="price_asc">Sort: Price, low to high</option>
             <option value="price_desc">Sort: Price, high to low</option>
             <option value="cc_desc">Sort: Engine size</option>
+            <option value="price_drop">Sort: Biggest price drop</option>
             <option value="oldest">Sort: Oldest first</option>
             </select>
             </div>
@@ -201,9 +191,10 @@
     <span>· Live data, filtered on the server</span>
   </footer>
 
-  <script src="ui.js?v=3"></script>
+  <script src="ui.js?v=5"></script>
   <script src="admin.js?v=1"></script>
-  <script src="cv-heatmap.js"></script>
+  <script src="cv-heatmap.js?v=4"></script>
+  <script src="listing-modal.js?v=1"></script>
   <script>
     const PAGE_SIZE = 50;
     let currentPage = 0;
@@ -284,10 +275,13 @@
 
       tbody.innerHTML = items.map(item => {
         const thumb = item.image
-          ? `<img src="${item.image}" class="table-thumb" loading="lazy" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI0MiIgZmlsbD0iIzBhMmQ4MiI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIvPjwvc3ZnPg=='"/>`
+          ? `<img src="${escHtml(sizedPhoto(item.image))}" class="table-thumb" loading="lazy" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI0MiIgZmlsbD0iIzBhMmQ4MiI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIvPjwvc3ZnPg=='"/>`
           : `<div style="width:56px;height:42px;background:rgba(255,255,255,0.05);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:11px;">No photo</div>`;
 
-        const price = item.price ? `${item.price.toLocaleString('en-GB')} PLN` : '—';
+        const dropped = item.price && item.peak_price > item.price;
+        const price = item.price
+          ? `${item.price.toLocaleString('en-GB')} PLN` + (dropped ? `<div class="price-drop" title="Was ${item.peak_price.toLocaleString('en-GB')} PLN at its highest">↓ ${(item.peak_price - item.price).toLocaleString('en-GB')} PLN</div>` : '')
+          : '—';
         const dateStr = item.first_seen ? item.first_seen.slice(0, 10) : '—';
 
         // Inactive aging calculation
@@ -306,7 +300,7 @@
         // Iconic Blue qualification with manual override and tag
         let iconicBadgeHtml = '';
         const tagText = item.iconic_blue_tag || '';
-        const hasTag = tagText ? `<span class="hitl-tag-chip" title="Verification tag: ${tagText}">${tagText}</span>` : '';
+        const hasTag = tagText ? `<span class="hitl-tag-chip" title="Verification tag: ${escHtml(tagText)}">${escHtml(tagText)}</span>` : '';
 
         if (item.iconic_blue === 1) {
           if (item.iconic_blue_verified === 1) {
@@ -339,21 +333,25 @@
           <tr id="row-${item.id}" style="${rowStyle}">
             <td>${thumb}</td>
             <td>
-              <a href="${item.url}" target="_blank" rel="noopener" class="table-title-link" title="${item.title}">
-                ${item.title}
+              <div class="table-title-row">
+              <button type="button" class="table-star${item.watched ? ' is-on' : ''}" onclick="toggleRowWatch('${escHtml(item.id)}')" aria-pressed="${item.watched ? 'true' : 'false'}" title="${item.watched ? 'On your watchlist' : 'Add to watchlist'}">${item.watched ? '★' : '☆'}</button>
+              <a href="${escHtml(item.url)}" target="_blank" rel="noopener" class="table-title-link" title="${escHtml(item.title)}">
+                ${escHtml(item.title)}
               </a>
+              </div>
+              ${item.watched && item.watch_note ? `<div class="table-note">“${escHtml(item.watch_note)}”</div>` : ''}
             </td>
             <td>
               <div class="table-model-box">
-                <span class="table-model-name">${item.model || 'Unknown'}</span>
+                <span class="table-model-name">${escHtml(item.model || 'Unknown')}</span>
                 ${item.cc ? `<span class="table-sub-tag">${item.cc} cc</span>` : ''}
               </div>
             </td>
             <td class="table-price">${price}</td>
-            <td style="color:var(--text-secondary);font-size:12px;">${item.location || '—'}</td>
+            <td style="color:var(--text-secondary);font-size:12px;">${escHtml(item.location || '—')}</td>
             <td>
               <div class="table-source-date-box">
-                <span class="table-source-tag">${item.source || 'OLX.pl'}</span>
+                <span class="table-source-tag">${escHtml(item.source || 'OLX.pl')}</span>
                 <span class="table-date-text">${dateStr}</span>
               </div>
             </td>
@@ -361,10 +359,10 @@
             <td>${iconicCell}</td>
             <td>
               <div class="table-actions-cell">
-                <button class="btn-table-cv" style="background:var(--brand);color:#fff;border-color:var(--white-40);font-weight:700;" onclick="openListingDetailModal('${item.id}')" title="Open listing details">
+                <button class="btn-table-cv" style="background:var(--brand);color:#fff;border-color:var(--white-40);font-weight:700;" onclick="openRowDetails('${escHtml(item.id)}')" title="Open listing details">
                   Details
                 </button>
-                <a href="${item.url}" target="_blank" rel="noopener" class="btn-table-open" title="Open in new tab">
+                <a href="${escHtml(item.url)}" target="_blank" rel="noopener" class="btn-table-open" title="Open in new tab">
                   OLX
                 </a>
                 <button class="btn-table-reject" onclick="rejectListingItem('${item.id}', this)" title="Reject listing (remove from database and block permanently)">
@@ -376,6 +374,23 @@
         `;
       }).join('');
     }
+
+    function findRow(id) {
+      return currentTableItems.find((l) => String(l.id) === String(id));
+    }
+    function openRowDetails(id) {
+      openListingDetailModal(id, findRow(id));
+    }
+    async function toggleRowWatch(id) {
+      const item = findRow(id);
+      if (item) await setWatched(item, !item.watched);
+    }
+    // The details window changed a listing (watchlist): redraw the table
+    window.onListingChanged = (listing) => {
+      const i = currentTableItems.findIndex((l) => l.id === listing.id);
+      if (i !== -1) currentTableItems[i] = { ...currentTableItems[i], ...listing };
+      renderTable(currentTableItems);
+    };
 
     async function rejectListingItem(id, btnEl) {
       if (!id) return;
@@ -430,40 +445,6 @@
       }
     }
     window.openCvModalFromTable = openCvModalFromTable;
-
-    async function checkVisibleListingsActiveBatch() {
-      if (!currentTableItems || currentTableItems.length === 0) return;
-      const btn = document.getElementById('btnBatchCheck');
-      if (btn) {
-        btn.disabled = true;
-        btn.querySelector('.btn-label').textContent = `Checking (0/${currentTableItems.length})...`;
-      }
-
-      let done = 0;
-      for (const item of currentTableItems) {
-        try {
-          const res = await fetch('/api/check-listing-active', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: item.id, url: item.url })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            item.is_active = data.isActive ? 1 : 0;
-            item.last_seen = data.last_seen || new Date().toISOString();
-          }
-        } catch (_) {}
-        done++;
-        if (btn) btn.querySelector('.btn-label').textContent = `Checked ${done}/${currentTableItems.length}...`;
-        renderTable(currentTableItems);
-      }
-
-      if (btn) {
-        btn.disabled = false;
-        btn.querySelector('.btn-label').textContent = 'Verify statuses (OLX)';
-      }
-    }
-    window.checkVisibleListingsActiveBatch = checkVisibleListingsActiveBatch;
 
     function renderTablePagination(total, page) {
       const container = document.getElementById('tablePagination');
@@ -675,371 +656,6 @@
   </dialog>
 
   <!-- Listing Detail & Bielik AI Modal -->
-  <dialog id="listingModal" class="listing-modal" aria-labelledby="modalListingTitle">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div class="modal-header-info">
-          <div class="modal-badge-row">
-            <span class="modal-badge-model" id="modalListingModel">Yamaha YZ 250</span>
-            <span class="modal-badge-engine" id="modalListingEngine">2-Stroke</span>
-            <span class="modal-badge-verdict" id="modalListingVerdict" style="display:none">Worth a look</span>
-          </div>
-          <h2 class="modal-title" id="modalListingTitle">Listing title</h2>
-        </div>
-        <button type="button" class="modal-btn-close" id="modalCloseBtn" aria-label="Close" onclick="closeListingModal()">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
 
-      <div class="modal-body">
-        <div class="modal-grid">
-          <!-- Left Column: Photo, Quick Facts & Price History -->
-          <div class="modal-col-left">
-            <div class="modal-media-wrapper">
-              <img id="modalListingImg" class="modal-media-img" src="" alt="Motocykl" />
-              <div id="modalListingPrice" class="modal-price-pill">— PLN</div>
-            </div>
-
-            <div class="modal-specs-card">
-              <h3 class="modal-section-heading">Listing details</h3>
-              <div class="modal-specs-list" id="modalSpecsList"></div>
-            </div>
-
-            <div class="modal-price-history-card" id="modalPriceHistoryCard">
-              <h3 class="modal-section-heading">Price history</h3>
-              <div class="modal-price-history-list" id="modalPriceHistoryList">
-                <span class="text-muted">No earlier price changes.</span>
-              </div>
-            </div>
-
-            <div class="modal-actions-row">
-              <a id="modalExternalLink" href="#" target="_blank" rel="noopener" class="btn-modal-primary">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>
-                Open listing on the marketplace
-              </a>
-              <button type="button" id="modalInspectCvBtn" class="btn-modal-secondary">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
-                Iconic Blue heatmap (CV)
-              </button>
-            </div>
-          </div>
-
-          <!-- Right Column: Bielik AI Analysis & Description -->
-          <div class="modal-col-right">
-            <!-- Bielik AI Panel -->
-            <div class="bielik-panel">
-              <div class="bielik-panel-header">
-                <div class="bielik-title-group">
-                  <div class="bielik-logo-icon">
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
-                  </div>
-                  <div>
-                    <h3 class="bielik-title">Bielik AI — Second Verification Layer &amp; Expert</h3>
-                    <span class="bielik-subtitle" id="bielikModelSubtitle">Local SpeakLeash Bielik 11B model (Ollama)</span>
-                  </div>
-                </div>
-                <button type="button" class="btn-bielik-action" id="btnRunBielik" onclick="triggerBielikAnalysis()">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                  <span id="btnRunBielikText">Analyse with Bielik</span>
-                </button>
-              </div>
-
-              <!-- Loading spinner -->
-              <div class="bielik-loading" id="bielikLoading" style="display:none">
-                <div class="bielik-spinner"></div>
-                <div class="bielik-loading-text">Bielik 11B is checking the description, model year, SSS suspension and engine condition…</div>
-              </div>
-
-              <!-- Bielik Content -->
-              <div class="bielik-content" id="bielikContent">
-                <div class="bielik-summary-card" id="bielikSummaryCard">
-                  <div class="bielik-box-label">Expert summary for the buyer:</div>
-                  <p class="bielik-summary-text" id="bielikSummaryText">Click "Analyse with Bielik" to generate an in-depth analysis of the engine, suspension and overall condition.</p>
-                </div>
-
-                <div class="bielik-badges-grid" id="bielikBadgesGrid"></div>
-
-                <div class="bielik-highlights-box" id="bielikHighlightsBox">
-                  <div class="bielik-box-label">Kluczowe cechy i stan techniczny:</div>
-                  <ul class="bielik-highlights-list" id="bielikHighlightsList"></ul>
-                </div>
-
-                <!-- Buyer Checkpoints (Model Knowledge) -->
-                <div class="bielik-checkpoints-box" id="bielikCheckpointsBox" style="display:none">
-                  <div class="bielik-box-label">Inspection checklist (Knowledge Base):</div>
-                  <ul class="bielik-checkpoints-list" id="bielikCheckpointsList"></ul>
-                </div>
-
-              </div>
-            </div>
-
-            <!-- Description Card -->
-            <div class="modal-desc-card">
-              <h3 class="modal-section-heading">Listing description</h3>
-              <div class="modal-desc-body" id="modalDescBody">
-                <span class="text-muted">Loading description…</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </dialog>
-
-  <script>
-    let currentModalListing = null;
-
-    function getVerdictClass(verdict) {
-      if (!verdict) return 'verdict-positive';
-      const v = verdict.toLowerCase();
-      if (v.includes('warto') || v.includes('kupuj') || v.includes('dobr')) return 'verdict-positive';
-      if (v.includes('ostrożnie') || v.includes('dopytaj') || v.includes('uwaga')) return 'verdict-warning';
-      if (v.includes('błędny') || v.includes('odrzuć') || v.includes('nie')) return 'verdict-danger';
-      return 'verdict-positive';
-    }
-
-    async function openListingDetailModal(id) {
-      if (!id) return;
-      const modal = document.getElementById('listingModal');
-      if (!modal) return;
-      let listing = currentTableItems && currentTableItems.find(l => String(l.id) === String(id));
-
-      if (!listing) {
-        listing = { id, title: 'Loading details...', model: '', price: null };
-      }
-      currentModalListing = listing;
-
-      try {
-        renderListingModalData(listing, []);
-        if (!modal.open) {
-          if (typeof modal.showModal === 'function') {
-            modal.showModal();
-          } else {
-            modal.setAttribute('open', '');
-          }
-        }
-      } catch (err) {
-        console.error('[Modal] Error opening modal in list.html:', err);
-      }
-
-      try {
-        const res = await fetch(`/api/listing/${encodeURIComponent(id)}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.listing) {
-            currentModalListing = { ...currentModalListing, ...data.listing };
-            renderListingModalData(currentModalListing, data.priceHistory || []);
-          }
-        }
-      } catch (_) {}
-    }
-
-    function closeListingModal() {
-      const modal = document.getElementById('listingModal');
-      if (modal) {
-        try {
-          if (typeof modal.close === 'function') {
-            modal.close();
-          } else {
-            modal.removeAttribute('open');
-          }
-        } catch (_) {}
-      }
-    }
-
-    function renderListingModalData(l, priceHistory = []) {
-      const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-      setText('modalListingTitle', l.title || 'Yamaha Listing');
-      setText('modalListingModel', l.model || 'Unknown Model');
-
-      const is2T = l.engine ? l.engine === '2T' : (l.model && (l.model.includes('2T') || l.model.includes('YZ 250') || l.model.includes('DT') || l.model.includes('IT')));
-      setText('modalListingEngine', is2T ? '2-stroke (2T)' : '4-stroke (4T)');
-
-      const verdictEl = document.getElementById('modalListingVerdict');
-      if (l.bielik_verdict) {
-        verdictEl.style.display = 'inline-block';
-        verdictEl.textContent = l.bielik_verdict;
-        verdictEl.className = `modal-badge-verdict ${getVerdictClass(l.bielik_verdict)}`;
-      } else {
-        verdictEl.style.display = 'none';
-      }
-
-      const imgEl = document.getElementById('modalListingImg');
-      if (l.image) {
-        imgEl.src = sizedPhoto(l.image);
-        imgEl.style.display = 'block';
-      } else {
-        imgEl.src = 'favicon.png';
-      }
-
-      const priceText = l.price ? `${l.price.toLocaleString('en-GB')} ${l.currency || 'PLN'}` : 'Price on request';
-      setText('modalListingPrice', priceText);
-
-      const specsList = document.getElementById('modalSpecsList');
-      specsList.innerHTML = `
-        <div class="modal-spec-item"><span class="modal-spec-label">Model:</span><span class="modal-spec-value">${l.model || 'Unknown'}</span></div>
-        <div class="modal-spec-item"><span class="modal-spec-label">Engine size:</span><span class="modal-spec-value">${l.cc ? l.cc + ' cm³' : 'Not given'}</span></div>
-        <div class="modal-spec-item"><span class="modal-spec-label">Location:</span><span class="modal-spec-value">${l.location || 'Poland'}</span></div>
-        <div class="modal-spec-item"><span class="modal-spec-label">Source:</span><span class="modal-spec-value">${l.source || 'OLX.pl'}</span></div>
-        <div class="modal-spec-item"><span class="modal-spec-label">First seen:</span><span class="modal-spec-value">${l.first_seen ? new Date(l.first_seen).toLocaleDateString('en-GB') : '—'}</span></div>
-        <div class="modal-spec-item"><span class="modal-spec-label">Status:</span><span class="modal-spec-value" style="color:${l.is_active ? '#34d399' : '#f87171'}">${l.is_active ? 'Active' : 'Archived'}</span></div>
-        <div class="modal-spec-item"><span class="modal-spec-label">Iconic Blue:</span><span class="modal-spec-value" style="color:${l.iconic_blue === 1 ? '#ffffff' : '#94a3b8'}">${l.iconic_blue === 1 ? 'Blue detected' : 'None'}</span></div>
-      `;
-
-      const historyList = document.getElementById('modalPriceHistoryList');
-      if (priceHistory && priceHistory.length > 1) {
-        const sorted = [...priceHistory].sort((a, b) => new Date(b.recorded_at) - new Date(a.recorded_at));
-        const curr = l.currency || 'PLN';
-        historyList.innerHTML = sorted.map((ph, idx) => {
-          const earlier = sorted[idx + 1];
-          let diffHtml = '';
-          if (earlier) {
-            const diff = ph.price - earlier.price;
-            if (diff < 0) diffHtml = ` <span style="color:#34d399;font-weight:700;">(${diff.toLocaleString('pl-PL')} ${curr})</span>`;
-            if (diff > 0) diffHtml = ` <span style="color:#f87171;font-weight:700;">(+${diff.toLocaleString('pl-PL')} ${curr})</span>`;
-          }
-          return `<div class="modal-price-history-row"><span class="modal-price-history-date">${new Date(ph.recorded_at).toLocaleDateString('en-GB')}:</span><span class="modal-price-history-val">${ph.price ? ph.price.toLocaleString('pl-PL') : '—'} ${curr}${diffHtml}</span></div>`;
-        }).join('');
-      } else {
-        historyList.innerHTML = `<span style="color:#94a3b8;font-size:12px;">No earlier price changes.</span>`;
-      }
-
-      document.getElementById('modalExternalLink').href = l.url || '#';
-      document.getElementById('modalInspectCvBtn').onclick = () => {
-        window.lastOpenedListingModalId = l.id;
-        closeListingModal();
-        if (typeof openCvModalFromTable === 'function') openCvModalFromTable(l.id);
-      };
-
-      const descEl = document.getElementById('modalDescBody');
-      if (l.description && l.description.trim()) {
-        descEl.textContent = l.description.trim();
-      } else {
-        descEl.innerHTML = `<span style="color:#94a3b8;font-style:italic;">This listing's description has not been fetched yet. It will appear after the next scraper run or after a Bielik analysis (local).</span>`;
-      }
-
-      let analysis = null;
-      if (l.bielik_analysis) {
-        try { analysis = JSON.parse(l.bielik_analysis); } catch (_) {}
-      }
-      renderListingModalBielik(analysis);
-    }
-
-    function renderListingModalBielik(analysis) {
-      const btnText = document.getElementById('btnRunBielikText');
-      const badgesGrid = document.getElementById('bielikBadgesGrid');
-      const highlightsBox = document.getElementById('bielikHighlightsBox');
-      const highlightsList = document.getElementById('bielikHighlightsList');
-      const summaryText = document.getElementById('bielikSummaryText');
-      const subtitleEl = document.getElementById('bielikModelSubtitle');
-
-      if (!analysis) {
-        btnText.textContent = 'Analyse with Bielik';
-        badgesGrid.innerHTML = `
-          <span class="bielik-pill-feature feature-neutral">Awaiting analysis</span>
-          <span class="bielik-pill-feature feature-neutral">Kayaba SSS check (2006+)</span>
-          <span class="bielik-pill-feature feature-neutral">Frame & engine check</span>
-        `;
-        highlightsBox.style.display = 'none';
-        summaryText.textContent = 'Click the button above to run the local Bielik 11B model (Ollama).';
-        subtitleEl.textContent = 'Local SpeakLeash Bielik 11B model (Ollama)';
-        return;
-      }
-
-      btnText.textContent = 'Ponowna analiza (Ollama)';
-      if (analysis.model_used) {
-        subtitleEl.textContent = `Model: ${analysis.model_used} · Wygenerowano: ${analysis.analyzed_at ? new Date(analysis.analyzed_at).toLocaleTimeString('pl-PL') : 'teraz'}`;
-      }
-
-      const badges = [];
-      if (analysis.has_kayaba_sss === true) badges.push(`<span class="bielik-pill-feature feature-positive">Zawieszenie Kayaba SSS (2006+)</span>`);
-      else if (analysis.has_kayaba_sss === false) badges.push(`<span class="bielik-pill-feature feature-warning">Starsze zawieszenie (&lt;2006)</span>`);
-
-      if (analysis.has_aluminum_frame === true) badges.push(`<span class="bielik-pill-feature feature-positive">Rama aluminiowa</span>`);
-      else if (analysis.has_aluminum_frame === false) badges.push(`<span class="bielik-pill-feature feature-neutral">Rama stalowa</span>`);
-
-      if (analysis.engine_type) badges.push(`<span class="bielik-pill-feature feature-neutral">Silnik ${analysis.engine_type}</span>`);
-      if (analysis.year) badges.push(`<span class="bielik-pill-feature feature-neutral">Rocznik ${analysis.year}</span>`);
-      if (analysis.engine_status) badges.push(`<span class="bielik-pill-feature feature-positive">Stan: ${analysis.engine_status}</span>`);
-
-      badgesGrid.innerHTML = badges.join('');
-
-      if (analysis.highlights && analysis.highlights.length) {
-        highlightsBox.style.display = 'block';
-        highlightsList.innerHTML = analysis.highlights.map(h => `<li>${h}</li>`).join('');
-      } else {
-        highlightsBox.style.display = 'none';
-      }
-
-      summaryText.textContent = analysis.summary || 'No summary available.';
-
-      const verdictEl = document.getElementById('modalListingVerdict');
-      if (analysis.verdict) {
-        verdictEl.style.display = 'inline-block';
-        verdictEl.textContent = analysis.verdict;
-        verdictEl.className = `modal-badge-verdict ${getVerdictClass(analysis.verdict)}`;
-      }
-    }
-
-    async function triggerBielikAnalysis() {
-      if (!currentModalListing) return;
-      const btn = document.getElementById('btnRunBielik');
-      const btnText = document.getElementById('btnRunBielikText');
-      const loading = document.getElementById('bielikLoading');
-      const content = document.getElementById('bielikContent');
-
-      btn.disabled = true;
-      btnText.textContent = 'Analizowanie…';
-      loading.style.display = 'flex';
-      content.style.opacity = '0.35';
-
-      try {
-        const res = await fetch(`/api/bielik/analyze/${encodeURIComponent(currentModalListing.id)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ force: true })
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-          throw new Error(errData.error || `HTTP ${res.status}`);
-        }
-        const data = await res.json();
-        if (data.listing) {
-          currentModalListing = { ...currentModalListing, ...data.listing };
-          const idx = currentTableItems.findIndex(l => l.id === currentModalListing.id);
-          if (idx !== -1) {
-            currentTableItems[idx] = currentModalListing;
-            renderTable(currentTableItems);
-          }
-        }
-        renderListingModalBielik(data.analysis);
-        if (currentModalListing.description) {
-          document.getElementById('modalDescBody').textContent = currentModalListing.description;
-        }
-      } catch (err) {
-        alert(`Bielik AI error: ${err.message}\nMake sure Ollama is running on http://localhost:11434.`);
-      } finally {
-        btn.disabled = false;
-        btnText.textContent = 'Ponowna analiza';
-        loading.style.display = 'none';
-        content.style.opacity = '1';
-      }
-    }
-
-    window.openListingDetailModal = openListingDetailModal;
-    window.closeListingModal = closeListingModal;
-    window.triggerBielikAnalysis = triggerBielikAnalysis;
-
-    document.addEventListener('DOMContentLoaded', () => {
-      const modal = document.getElementById('listingModal');
-      if (modal) {
-        modal.addEventListener('click', (e) => {
-          if (e.target === modal) {
-            closeListingModal();
-          }
-        });
-      }
-    });
-  </script>
 </body>
 </html>

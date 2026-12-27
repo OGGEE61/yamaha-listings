@@ -180,6 +180,10 @@ function logGuardError(error) {
   return null;
 }
 
+// Watchlist state for a listings row (correlated on listings.id)
+const WATCH_FIELDS = `EXISTS (SELECT 1 FROM watchlist w WHERE w.listing_id = listings.id) AS watched,
+  (SELECT w.note FROM watchlist w WHERE w.listing_id = listings.id) AS watch_note`;
+
 // Image proxy only fetches from the marketplaces we scrape (prevents use as an open proxy)
 const ALLOWED_IMAGE_HOSTS = ['olxcdn.com', 'olx.pl', 'autoplac.pl'];
 
@@ -223,14 +227,28 @@ export default {
         const hitlOnly      = searchParams.get('hitlOnly') === 'true';
         const hideParts     = searchParams.get('hideParts') === 'true';
         const sort          = searchParams.get('sort') || 'recommended';
+        const priceDropped  = searchParams.get('priceDropped') === 'true';
+        // ISO time of the visitor's previous visit: counts (and optionally filters) what changed since then
+        const sinceRaw      = searchParams.get('since');
+        const since         = sinceRaw && !isNaN(Date.parse(sinceRaw)) ? new Date(sinceRaw).toISOString() : null;
+        const changedOnly   = since && searchParams.get('changedSince') === 'true';
         const limit         = Math.min(parseInt(searchParams.get('limit') || '24', 10), 500);
         const offset        = Math.max(parseInt(searchParams.get('offset') || '0', 10), 0);
 
         const where = [];
         const params = [];
 
-        if (activeOnly) {
-          where.push('is_active = 1');
+        // Price-history expressions (correlated on listings.id)
+        const PEAK_PRICE = '(SELECT MAX(h.price) FROM price_history h WHERE h.listing_id = listings.id)';
+        const PRICE_AT_SINCE = '(SELECT h.price FROM price_history h WHERE h.listing_id = listings.id AND h.recorded_at <= ? ORDER BY h.recorded_at DESC, h.id DESC LIMIT 1)';
+        const IS_NEW_SINCE = 'first_seen > ?';
+        const IS_CHEAPER_SINCE = `price < ${PRICE_AT_SINCE}`;
+
+        if (priceDropped) {
+          where.push(`price < ${PEAK_PRICE}`);
+        }
+        if (searchParams.get('watchlist') === 'true') {
+          where.push('id IN (SELECT listing_id FROM watchlist)');
         }
         if (source) {
           where.push('source = ?');
@@ -258,8 +276,11 @@ export default {
           params.push(maxPrice);
         }
         if (search) {
-          where.push('LOWER(title) LIKE ?');
-          params.push(`%${search.toLowerCase()}%`);
+          // SQLite LOWER() only folds ASCII, so "łódź" would miss "Łódź": also try the capitalised form for places.
+          const q = search.toLowerCase();
+          const capitalised = q.charAt(0).toUpperCase() + q.slice(1);
+          where.push("(LOWER(title) LIKE ? OR LOWER(COALESCE(location, '')) LIKE ? OR location LIKE ?)");
+          params.push(`%${q}%`, `%${q}%`, `%${capitalised}%`);
         }
 
         if (engine === '2T' || engine === '4T') {
@@ -275,6 +296,15 @@ export default {
           where.push(`COALESCE(category, '') NOT IN ('Adventure', 'Naked')`);
         }
 
+        // The "since your last visit" counts use every filter except "active only" (gone listings are
+        // inactive) and except "only what changed" itself, so the summary stays the same when that is on.
+        const filterClause = where.join(' AND ');
+        const filterParams = [...params];
+        if (changedOnly) {
+          where.push(`(${IS_NEW_SINCE} OR ${IS_CHEAPER_SINCE})`);
+          params.push(since, since);
+        }
+        if (activeOnly) where.unshift('is_active = 1');
         const whereClause = where.length ? 'WHERE ' + where.join(' AND ') : '';
 
         // Sort order is chosen from a fixed whitelist (never interpolated from user input).
@@ -287,11 +317,16 @@ export default {
           price_desc:  'price IS NULL, price DESC',
           cc_desc:     'cc DESC, year IS NULL, year DESC, first_seen DESC',
           year_desc:   'year IS NULL, year DESC, cc DESC, first_seen DESC',
+          price_drop:  'COALESCE(peak_price - price, 0) DESC, first_seen DESC',
         };
         const orderBy = `is_active DESC, COALESCE(is_parts, 0) ASC, ${SORTS[sort] || SORTS.recommended}`;
 
         // Query listings for current page
-        const sqlListings = `SELECT * FROM listings ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+        // peak_price / price_points let the cards show "was X, now Y" without a request per listing.
+        const sqlListings = `SELECT *, ${PEAK_PRICE} AS peak_price,
+            (SELECT COUNT(*) FROM price_history h WHERE h.listing_id = listings.id) AS price_points,
+            ${WATCH_FIELDS}
+          FROM listings ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
         // Query total count
         const sqlTotal = `SELECT COUNT(*) as cnt FROM listings ${whereClause}`;
         // Query price stats for currently filtered set
@@ -304,13 +339,22 @@ export default {
         const newTodayWhere = where.length ? whereClause + ' AND first_seen LIKE ?' : 'WHERE first_seen LIKE ?';
         const sqlNewToday = `SELECT COUNT(*) as cnt FROM listings ${newTodayWhere}`;
 
-        const [listingsRes, totalRes, priceStatsRes, pricesRes, newTodayRes, lastRunRes] = await Promise.all([
+        // "Since your last visit": new and cheaper among the filtered active set, plus those that went away.
+        const andFilters = filterClause ? ` AND ${filterClause}` : '';
+        const sqlSince = since ? `SELECT
+            SUM(CASE WHEN is_active = 1 AND ${IS_NEW_SINCE} THEN 1 ELSE 0 END) AS new_count,
+            SUM(CASE WHEN is_active = 1 AND ${IS_CHEAPER_SINCE} THEN 1 ELSE 0 END) AS cheaper_count,
+            SUM(CASE WHEN is_active = 0 AND last_seen > ? THEN 1 ELSE 0 END) AS gone_count
+          FROM listings WHERE 1 = 1${andFilters}` : null;
+
+        const [listingsRes, totalRes, priceStatsRes, pricesRes, newTodayRes, lastRunRes, sinceRes] = await Promise.all([
           env.DB.prepare(sqlListings).bind(...params, limit, offset).all(),
           env.DB.prepare(sqlTotal).bind(...params).first(),
           env.DB.prepare(sqlPriceStats).bind(...params).first(),
           env.DB.prepare(sqlPrices).bind(...params).all(),
           env.DB.prepare(sqlNewToday).bind(...params, todayPrefix).first(),
           env.DB.prepare('SELECT finished_at, started_at FROM scrape_runs ORDER BY id DESC LIMIT 1').first(),
+          sqlSince ? env.DB.prepare(sqlSince).bind(since, since, since, ...filterParams).first() : null,
         ]);
 
         const total = totalRes ? totalRes.cnt : 0;
@@ -327,6 +371,12 @@ export default {
             newToday: newTodayRes ? newTodayRes.cnt : 0,
             prices,
           },
+          sinceLastVisit: sinceRes ? {
+            since,
+            newCount: sinceRes.new_count || 0,
+            cheaperCount: sinceRes.cheaper_count || 0,
+            goneCount: sinceRes.gone_count || 0,
+          } : null,
           updatedAt: lastRunRes?.finished_at || lastRunRes?.started_at || (listingsRes.results?.[0]?.last_seen) || new Date().toISOString(),
         }), {
           headers: {
@@ -386,7 +436,7 @@ export default {
       if (pathname.startsWith('/api/listing/')) {
         const id = decodeURIComponent(pathname.replace('/api/listing/', ''));
         const [listing, priceHistoryRes] = await Promise.all([
-          env.DB.prepare('SELECT * FROM listings WHERE id = ?').bind(id).first(),
+          env.DB.prepare(`SELECT *, ${WATCH_FIELDS} FROM listings WHERE id = ?`).bind(id).first(),
           env.DB.prepare('SELECT * FROM price_history WHERE listing_id = ? ORDER BY recorded_at ASC').bind(id).all()
         ]);
 
@@ -420,6 +470,45 @@ export default {
 
         return new Response(JSON.stringify(results || []), {
           headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+
+      // ──────────────────────────────────────────────
+      // API: /api/watchlist  POST { id, note?, remove? }: follow / unfollow a listing, or update its note
+      // ──────────────────────────────────────────────
+      if (pathname === '/api/watchlist' && request.method === 'POST') {
+        const body = await request.json().catch(() => null);
+        const id = body && typeof body.id === 'string' ? body.id : '';
+        if (!id) {
+          return new Response(JSON.stringify({ error: 'id is required' }), { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+        }
+        if (body.remove) {
+          await env.DB.prepare('DELETE FROM watchlist WHERE listing_id = ?').bind(id).run();
+          return new Response(JSON.stringify({ watched: false }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+        }
+        const exists = await env.DB.prepare('SELECT 1 FROM listings WHERE id = ?').bind(id).first();
+        if (!exists) {
+          return new Response(JSON.stringify({ error: 'Listing not found' }), { status: 404, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+        }
+        const note = typeof body.note === 'string' ? body.note.slice(0, 2000) : null;
+        // Keep the original added_at; only overwrite the note when one was sent.
+        await env.DB.prepare(`INSERT INTO watchlist (listing_id, note, added_at) VALUES (?, ?, ?)
+          ON CONFLICT(listing_id) DO UPDATE SET note = COALESCE(excluded.note, watchlist.note)`)
+          .bind(id, note, new Date().toISOString()).run();
+        return new Response(JSON.stringify({ watched: true, note }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+      }
+
+      // ──────────────────────────────────────────────
+      // API: /api/price-guide: model / year / price of every whole bike we have seen (active or not),
+      // so the page can show "typical asking price" for similar bikes.
+      // ──────────────────────────────────────────────
+      if (pathname === '/api/price-guide') {
+        const { results } = await env.DB.prepare(
+          `SELECT id, model, year, price FROM listings
+           WHERE price IS NOT NULL AND year IS NOT NULL AND COALESCE(is_parts, 0) = 0`
+        ).all();
+        return new Response(JSON.stringify(results || []), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300, s-maxage=600', ...corsHeaders },
         });
       }
 
@@ -848,6 +937,7 @@ export default {
         const [listingsRes, lastRunRes] = await Promise.all([
           env.DB.prepare('SELECT * FROM listings ORDER BY is_active DESC, cc DESC, first_seen DESC').all(),
           env.DB.prepare('SELECT finished_at, started_at FROM scrape_runs ORDER BY id DESC LIMIT 1').first(),
+          sqlSince ? env.DB.prepare(sqlSince).bind(since, since, since, ...filterParams).first() : null,
         ]);
 
         const listings = listingsRes.results || [];

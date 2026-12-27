@@ -11,9 +11,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/tokens.css?v=12" />
   <link rel="stylesheet" href="css/base.css?v=10" />
-  <link rel="stylesheet" href="css/components.css?v=10" />
-  <link rel="stylesheet" href="css/modals.css?v=8" />
-  <link rel="stylesheet" href="css/layout.css?v=7" />
+  <link rel="stylesheet" href="css/components.css?v=12" />
+  <link rel="stylesheet" href="css/modals.css?v=12" />
+  <link rel="stylesheet" href="css/layout.css?v=8" />
 </head>
 <body>
   <!-- Header -->
@@ -62,7 +62,7 @@
 
         <div class="side-section">
                     <label class="toggle-container" title="On: two-stroke bikes only. Off: all engines">
-          <input type="checkbox" id="filterTwoStroke" onchange="loadListings()" checked>
+          <input type="checkbox" id="filterTwoStroke" onchange="loadListings()" checked data-off-label="All engines">
           <span class="toggle-slider"></span>
           <span class="toggle-label">2T only</span>
           </label>
@@ -142,6 +142,22 @@
           <span class="toggle-slider"></span>
           <span class="toggle-label">Hide parts bikes</span>
           </label>
+          <label class="toggle-container" title="Only listings you starred">
+          <input type="checkbox" id="filterWatchlist" onchange="loadListings()">
+          <span class="toggle-slider"></span>
+          <span class="toggle-label">Watchlist only</span>
+          </label>
+          <label class="toggle-container" title="Asking price is below the highest price we have seen for this listing">
+          <input type="checkbox" id="filterPriceDropped" onchange="loadListings()">
+          <span class="toggle-slider"></span>
+          <span class="toggle-label">Price dropped</span>
+          </label>
+          <!-- Driven by the "Since your last visit" bar; kept here so it shows as a removable chip -->
+          <label class="toggle-container" hidden>
+          <input type="checkbox" id="filterChanged" onchange="loadListings()">
+          <span class="toggle-slider"></span>
+          <span class="toggle-label">Changed since last visit</span>
+          </label>
         </div>
 
         <button type="button" class="btn-reset-filters" onclick="resetFilters()">Reset filters</button>
@@ -164,11 +180,13 @@
             <option value="price_desc">Sort: Price, high to low</option>
             <option value="cc_desc">Sort: Engine size, then year</option>
             <option value="year_desc">Sort: Model year, newest</option>
+            <option value="price_drop">Sort: Biggest price drop</option>
             <option value="oldest">Sort: Oldest first</option>
             </select>
             </div>
           </div>
         </div>
+        <div class="since-visit" id="sinceVisit" hidden></div>
         <div class="active-filters" id="activeFilters"></div>
 
       <!-- Grid -->
@@ -190,128 +208,12 @@
   </footer>
 
   <!-- Listing Detail & Bielik AI Modal -->
-  <dialog id="listingModal" class="listing-modal" aria-labelledby="modalListingTitle">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div class="modal-header-info">
-          <div class="modal-badge-row">
-            <span class="modal-badge-model" id="modalListingModel">Yamaha YZ 250</span>
-            <span class="modal-badge-engine" id="modalListingEngine">2-Stroke</span>
-            <span class="modal-badge-verdict" id="modalListingVerdict" style="display:none">Worth a look</span>
-          </div>
-          <h2 class="modal-title" id="modalListingTitle">Listing title</h2>
-        </div>
-        <button type="button" class="modal-btn-close" id="modalCloseBtn" aria-label="Close" onclick="closeListingModal()">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-
-      <div class="modal-body">
-        <div class="modal-grid">
-          <!-- Left Column: Photo, Quick Facts & Price History -->
-          <div class="modal-col-left">
-            <div class="modal-media-wrapper">
-              <img id="modalListingImg" class="modal-media-img" src="" alt="Motocykl" />
-              <div id="modalListingPrice" class="modal-price-pill">— PLN</div>
-            </div>
-
-            <div class="modal-specs-card">
-              <h3 class="modal-section-heading">Listing details</h3>
-              <div class="modal-specs-list" id="modalSpecsList">
-                <!-- Dynamically filled -->
-              </div>
-            </div>
-
-            <div class="modal-price-history-card" id="modalPriceHistoryCard">
-              <h3 class="modal-section-heading">Price history</h3>
-              <div class="modal-price-history-list" id="modalPriceHistoryList">
-                <span class="text-muted">No earlier price changes.</span>
-              </div>
-            </div>
-
-            <div class="modal-actions-row">
-              <a id="modalExternalLink" href="#" target="_blank" rel="noopener" class="btn-modal-primary">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>
-                Open listing on the marketplace
-              </a>
-              <button type="button" id="modalInspectCvBtn" class="btn-modal-secondary">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
-                Iconic Blue heatmap (CV)
-              </button>
-            </div>
-          </div>
-
-          <!-- Right Column: Bielik AI Analysis & Description -->
-          <div class="modal-col-right">
-            <!-- Bielik AI Panel -->
-            <div class="bielik-panel">
-              <div class="bielik-panel-header">
-                <div class="bielik-title-group">
-                  <div class="bielik-logo-icon">
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
-                  </div>
-                  <div>
-                    <h3 class="bielik-title">Bielik AI — Second Verification Layer &amp; Expert</h3>
-                    <span class="bielik-subtitle" id="bielikModelSubtitle">Local SpeakLeash Bielik 11B model (Ollama)</span>
-                  </div>
-                </div>
-                <button type="button" class="btn-bielik-action" id="btnRunBielik" onclick="triggerBielikAnalysis()">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                  <span id="btnRunBielikText">Analyse with Bielik</span>
-                </button>
-              </div>
-
-              <!-- Loading spinner -->
-              <div class="bielik-loading" id="bielikLoading" style="display:none">
-                <div class="bielik-spinner"></div>
-                <div class="bielik-loading-text">Bielik 11B is checking the description, model year, SSS suspension and engine condition…</div>
-              </div>
-
-              <!-- Bielik Content -->
-              <div class="bielik-content" id="bielikContent">
-                <!-- Summary Quote -->
-                <div class="bielik-summary-card" id="bielikSummaryCard">
-                  <div class="bielik-box-label">Expert summary for the buyer:</div>
-                  <p class="bielik-summary-text" id="bielikSummaryText">Click "Analyse with Bielik" to generate an in-depth analysis of the engine, suspension and overall condition.</p>
-                </div>
-
-                <!-- Badges of key features -->
-                <div class="bielik-badges-grid" id="bielikBadgesGrid">
-                  <!-- filled dynamically: Kayaba SSS, Rama alu, itp. -->
-                </div>
-
-                <!-- Highlights -->
-                <div class="bielik-highlights-box" id="bielikHighlightsBox">
-                  <div class="bielik-box-label">Kluczowe cechy i stan techniczny:</div>
-                  <ul class="bielik-highlights-list" id="bielikHighlightsList"></ul>
-                </div>
-
-                <!-- Buyer Checkpoints (Model Knowledge) -->
-                <div class="bielik-checkpoints-box" id="bielikCheckpointsBox" style="display:none">
-                  <div class="bielik-box-label">Inspection checklist (Knowledge Base):</div>
-                  <ul class="bielik-checkpoints-list" id="bielikCheckpointsList"></ul>
-                </div>
-
-              </div>
-            </div>
-
-            <!-- Description Card -->
-            <div class="modal-desc-card">
-              <h3 class="modal-section-heading">Listing description</h3>
-              <div class="modal-desc-body" id="modalDescBody">
-                <span class="text-muted">Loading description…</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </dialog>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="ui.js?v=3"></script>
+  <script src="ui.js?v=5"></script>
   <script src="admin.js?v=1"></script>
   <script src="cv-heatmap.js?v=4"></script>
-  <script src="app.js?v=12"></script>
+  <script src="listing-modal.js?v=1"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

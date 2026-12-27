@@ -10,9 +10,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/tokens.css?v=12" />
   <link rel="stylesheet" href="css/base.css?v=10" />
-  <link rel="stylesheet" href="css/components.css?v=10" />
-  <link rel="stylesheet" href="css/hitl.css?v=8" />
-  <link rel="stylesheet" href="css/modals.css?v=8" />
+  <link rel="stylesheet" href="css/components.css?v=12" />
+  <link rel="stylesheet" href="css/hitl.css?v=10" />
+  <link rel="stylesheet" href="css/modals.css?v=12" />
 </head>
 <body>
   <header class="header">
@@ -37,71 +37,17 @@
   </header>
 
   <main class="main">
-    <!-- HITL Active Learning Architecture Banner -->
-    <section class="hitl-workflow-banner">
-      <div class="hitl-banner-top">
-        <div class="hitl-banner-title">
-          <span>Human-in-the-Loop (HITL) AI Verification Studio</span>
-          <span class="hitl-badge-active-learning">Active Learning Loop</span>
-        </div>
-        <div class="hitl-shortcuts-pill">
-          <span>Keyboard shortcuts:</span>
-          <span><span class="kbd-key">Y</span> = Confirm Blue</span>
-          <span><span class="kbd-key">N</span> = Reject</span>
-          <span><span class="kbd-key">H</span> = Heatmap</span>
-        </div>
+    <!-- One line of progress instead of a banner and KPI cards -->
+    <section class="review-head">
+      <div>
+        <h1 class="review-title">Colour check review</h1>
+        <p class="review-summary">
+          <b id="kpiPending">—</b> to review · <b id="kpiVerified">—</b> checked by you
+          (<span id="kpiBlueCount">—</span> blue, <span id="kpiNonBlueCount">—</span> other colour) · <b id="kpiProgressPct">—%</b> done
+        </p>
+        <div class="review-progress" aria-hidden="true"><span id="kpiProgressBar"></span></div>
       </div>
-      <p class="hitl-step-text" style="max-width: 900px; font-size: 13px;">
-        A computer-vision model (Gemini Vision + spectral segmentation of Yamaha Racing Blue #0033A0) analyses the motorcycle photos.
-        Expert review (human in the loop) corrects uncertain cases and builds a certified Ground Truth set in the database.
-      </p>
-
-      <div class="hitl-pipeline-steps">
-        <div class="hitl-step-box">
-          <div class="hitl-step-num">Step 1 · Ingestion</div>
-          <div class="hitl-step-text">Fetching listing photos (OLX / Autoplac)</div>
-        </div>
-        <div class="hitl-step-box">
-          <div class="hitl-step-num">Step 2 · AI Vision</div>
-          <div class="hitl-step-text">Part classification (Gemini 3.8 Flash Vision)</div>
-        </div>
-        <div class="hitl-step-box">
-          <div class="hitl-step-num">Step 3 · CV Heatmap</div>
-          <div class="hitl-step-text">Generating the blue-saturation heatmap</div>
-        </div>
-        <div class="hitl-step-box active-step">
-          <div class="hitl-step-num">Step 4 · HITL Review</div>
-          <div class="hitl-step-text"><strong>Human reviewer</strong> confirms / rejects</div>
-        </div>
-        <div class="hitl-step-box">
-          <div class="hitl-step-num">Step 5 · Ground Truth</div>
-          <div class="hitl-step-text">Stored in the database as the knowledge base</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- KPI Metrics Ribbon (White & Blue Palette) -->
-    <section class="hitl-kpi-bar" id="kpiBar">
-      <div class="hitl-kpi-card">
-        <span class="hitl-kpi-val" id="kpiPending">—</span>
-        <span class="hitl-kpi-lbl">Awaiting verification</span>
-      </div>
-      <div class="hitl-kpi-card">
-        <span class="hitl-kpi-val" id="kpiVerified">—</span>
-        <span class="hitl-kpi-lbl">Verified (Ground Truth)</span>
-      </div>
-      <div class="hitl-kpi-card">
-        <span class="hitl-kpi-val" id="kpiBlueCount">—</span>
-        <span class="hitl-kpi-lbl">Confirmed Iconic Blue</span>
-      </div>
-      <div class="hitl-kpi-card">
-        <span class="hitl-kpi-val" id="kpiNonBlueCount">—</span>
-        <span class="hitl-kpi-lbl">Other colour / Rejected</span>
-      </div>
-      <div class="hitl-kpi-card">
-        <span class="hitl-kpi-val" id="kpiProgressPct">—%</span>
-        <span class="hitl-kpi-lbl">Verification progress</span>
-      </div>
+      <p class="review-keys">Keys: <span class="kbd-key">Y</span> blue · <span class="kbd-key">N</span> not blue · <span class="kbd-key">H</span> heatmap</p>
     </section>
 
     <!-- Filter and View Mode Toolbar -->
@@ -135,7 +81,7 @@
     </div>
   </main>
 
-  <script src="ui.js?v=2"></script>
+  <script src="ui.js?v=5"></script>
   <script src="admin.js?v=1"></script>
   <script src="cv-heatmap.js"></script>
   <script>
@@ -177,6 +123,7 @@
       document.getElementById('kpiBlueCount').textContent = blues.length;
       document.getElementById('kpiNonBlueCount').textContent = nonBlues.length;
       document.getElementById('kpiProgressPct').textContent = `${pct}%`;
+      document.getElementById('kpiProgressBar').style.width = `${pct}%`;
     }
 
     function setGlobalViewMode(mode) {
@@ -393,10 +340,10 @@
 
             <div class="verify-actions">
               <button class="btn-action btn-yes" onclick="verify('${l.id}', true)" title="Confirm as Yamaha Iconic Blue (Y)">
-                Is Blue
+                Blue
               </button>
               <button class="btn-action btn-no" onclick="verify('${l.id}', false)" title="Oznacz jako inny kolor (N)">
-                Other colour
+                Not blue
               </button>
               <button class="btn-inspect-mini" onclick="openModalForCard('${l.id}')" title="Deep analysis in a modal">
                 Inspect

@@ -8,50 +8,72 @@ let currentPage = 0;
 let debounceTimer = null;
 let priceChart = null;
 
+// "Since your last visit": a visit is a session; a new one starts after 3 h without opening the page.
+// lastVisit = when the previous session ended (ISO), or null on the very first visit.
+const VISIT_GAP_MS = 3 * 36e5;
+const lastVisit = (() => {
+  try {
+    const now = Date.now();
+    const seenAt = Number(localStorage.getItem('yl.seenAt')) || 0;
+    let since = Number(localStorage.getItem('yl.since')) || 0;
+    if (seenAt && now - seenAt > VISIT_GAP_MS) {
+      since = seenAt;
+      localStorage.setItem('yl.since', String(since));
+    }
+    localStorage.setItem('yl.seenAt', String(now));
+    return since ? new Date(since).toISOString() : null;
+  } catch (_) {
+    return null; // storage blocked: no summary
+  }
+})();
+
 // ──────────────────────────────────────────────
 // INIT
 // ──────────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', async () => {
   await loadListings(0);
+  // Fair-price chips need the guide; draw the cards again once it is in (it is cached for the session)
+  loadPriceGuide().then(() => renderListings(currentRenderedListings));
 });
 
 // ──────────────────────────────────────────────
 // DATA FETCHING & FILTERING (via Cloudflare D1 API)
 // ──────────────────────────────────────────────
 
+// Query string for the current sidebar state (also used to count what a relaxed filter would show)
+function buildParams() {
+  const val = (id) => document.getElementById(id)?.value.trim() || '';
+  const on = (id) => document.getElementById(id)?.checked || false;
+  const params = new URLSearchParams();
+  if (val('filterSearch')) params.set('search', val('filterSearch'));
+  if (val('filterMin')) params.set('minPrice', val('filterMin'));
+  if (val('filterMax')) params.set('maxPrice', val('filterMax'));
+  if (val('filterModel')) params.set('model', val('filterModel'));
+  if (on('filterTwoStroke')) params.set('engine', '2T');
+  if (val('filterCategory')) params.set('category', val('filterCategory'));
+  if (val('filterSource')) params.set('source', val('filterSource'));
+  if (on('excludeTenere')) params.set('excludeTenere', 'true');
+  if (on('showInactive')) params.set('activeOnly', 'false');
+  if (on('filterIconicBlue')) params.set('iconicBlue', 'true');
+  if (on('filterHitl')) params.set('hitlOnly', 'true');
+  if (on('filterHideParts')) params.set('hideParts', 'true');
+  if (on('filterPriceDropped')) params.set('priceDropped', 'true');
+  if (on('filterWatchlist')) params.set('watchlist', 'true');
+  if (lastVisit) {
+    params.set('since', lastVisit);
+    if (on('filterChanged')) params.set('changedSince', 'true');
+  }
+  const sortBy = val('sortBy');
+  if (sortBy && sortBy !== 'recommended') params.set('sort', sortBy);
+  return params;
+}
+
 async function loadListings(page = 0) {
   currentPage = page;
-  const search        = document.getElementById('filterSearch').value.trim();
-  const minPrice      = document.getElementById('filterMin').value;
-  const maxPrice      = document.getElementById('filterMax').value;
-  const model         = document.getElementById('filterModel').value;
-  const engine        = document.getElementById('filterTwoStroke').checked ? '2T' : '';
-  const category      = document.getElementById('filterCategory').value;
-  const source        = document.getElementById('filterSource').value;
-  const excludeTenere = document.getElementById('excludeTenere').checked;
-  const showInactive  = document.getElementById('showInactive') ? document.getElementById('showInactive').checked : false;
-  const iconicBlue    = document.getElementById('filterIconicBlue') ? document.getElementById('filterIconicBlue').checked : true;
-  const hitlOnly      = document.getElementById('filterHitl') ? document.getElementById('filterHitl').checked : false;
-  const hideParts     = document.getElementById('filterHideParts')?.checked || false;
-  const sortBy        = document.getElementById('sortBy').value;
-
-  const params = new URLSearchParams();
+  const params = buildParams();
   params.set('limit', PAGE_SIZE);
   params.set('offset', page * PAGE_SIZE);
-  if (search) params.set('search', search);
-  if (minPrice) params.set('minPrice', minPrice);
-  if (maxPrice) params.set('maxPrice', maxPrice);
-  if (model) params.set('model', model);
-  if (engine) params.set('engine', engine);
-  if (category) params.set('category', category);
-  if (source) params.set('source', source);
-  if (excludeTenere) params.set('excludeTenere', 'true');
-  if (showInactive) params.set('activeOnly', 'false');
-  if (iconicBlue) params.set('iconicBlue', 'true');
-  if (hitlOnly) params.set('hitlOnly', 'true');
-  if (hideParts) params.set('hideParts', 'true');
-  if (sortBy && sortBy !== 'recommended') params.set('sort', sortBy);
 
   try {
     const res = await fetch(`/api/listings?${params.toString()}`);
@@ -74,7 +96,9 @@ async function loadListings(page = 0) {
     renderStats(stats);
     const chartPrices = (stats.prices && stats.prices.length > 0) ? stats.prices : (listings ? listings.map(l => l.price).filter(Boolean) : []);
     renderPriceChart(chartPrices);
+    renderSinceVisit(data.sinceLastVisit);
     renderListings(listings);
+    if (!listings.length) suggestRelaxedFilters();
     renderPagination(total, page);
     renderActiveFilters();
 
@@ -176,19 +200,11 @@ function debounceLoad() {
 }
 
 function resetFilters() {
-  document.getElementById('filterSearch').value = '';
-  document.getElementById('filterMin').value = '';
-  document.getElementById('filterMax').value = '';
-  document.getElementById('filterModel').value = '';
-  document.getElementById('filterTwoStroke').checked = true;
-  document.getElementById('filterCategory').value = '';
-  document.getElementById('filterSource').value = '';
+  document.querySelectorAll('#sidebar input, #sidebar select').forEach((el) => {
+    if (el.type === 'checkbox') el.checked = el.defaultChecked;
+    else el.value = '';
+  });
   document.getElementById('sortBy').value = 'recommended';
-  document.getElementById('showInactive').checked = false;
-  document.getElementById('filterIconicBlue').checked = true;
-  document.getElementById('filterHitl').checked = false;
-  document.getElementById('filterHideParts').checked = false;
-  document.getElementById('excludeTenere').checked = true;
   loadListings(0);
 }
 
@@ -205,6 +221,75 @@ function onModelChange() {
 // ──────────────────────────────────────────────
 // STATS
 // ──────────────────────────────────────────────
+
+function renderSinceVisit(info) {
+  const box = document.getElementById('sinceVisit');
+  if (!box) return;
+  const toggle = document.getElementById('filterChanged');
+  const changed = info ? info.newCount + info.cheaperCount : 0;
+  if (!info || (!changed && !info.goneCount)) {
+    box.hidden = true;
+    return;
+  }
+  const parts = [];
+  if (info.newCount) parts.push(`<b>${info.newCount}</b> new`);
+  if (info.cheaperCount) parts.push(`<b>${info.cheaperCount}</b> cheaper`);
+  if (info.goneCount) parts.push(`<b>${info.goneCount}</b> gone`);
+  const when = new Date(info.since).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  box.innerHTML = `<span>Since your last visit <span class="since-when">(${when})</span>: ${parts.join(' · ')}</span>`
+    + (changed ? `<button type="button" class="since-btn">${toggle.checked ? 'Show all' : 'Show what changed'}</button>` : '');
+  box.hidden = false;
+  const btn = box.querySelector('.since-btn');
+  if (btn) btn.onclick = () => { toggle.checked = !toggle.checked; loadListings(0); };
+}
+
+// When nothing matches, say which switched-on filter is hiding bikes and offer to turn it off.
+async function suggestRelaxedFilters() {
+  const box = document.querySelector('#listingsGrid .empty-state');
+  if (!box) return;
+  const candidates = [...document.querySelectorAll('#sidebar input[type="checkbox"]:checked')]
+    .filter((el) => el.id !== 'showInactive');
+  if (!candidates.length) return;
+
+  // Count with the given switches turned off (restored straight after building the query)
+  const countWithout = async (els) => {
+    els.forEach((el) => { el.checked = false; });
+    const params = buildParams();
+    els.forEach((el) => { el.checked = true; });
+    params.set('limit', '1');
+    try {
+      return (await fetch(`/api/listings?${params}`).then((r) => r.json())).total || 0;
+    } catch (_) {
+      return 0;
+    }
+  };
+  const nameOf = (el) => el.closest('label').querySelector('.toggle-label').textContent.trim();
+
+  // One switch at a time first; if none is enough on its own, offer turning them all off.
+  let options = (await Promise.all(candidates.map(async (el) => ({ els: [el], count: await countWithout([el]) }))))
+    .filter((o) => o.count > 0);
+  if (!options.length && candidates.length > 1) {
+    const count = await countWithout(candidates);
+    if (count > 0) options = [{ els: candidates, count }];
+  }
+  if (!options.length || !box.isConnected) return;
+
+  const list = document.createElement('div');
+  list.className = 'empty-suggestions';
+  options.forEach(({ els, count }) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'empty-suggestion';
+    const names = els.map((el) => `“${nameOf(el)}”`).join(', ');
+    b.textContent = `Turn off ${names} → ${count} listing${count === 1 ? '' : 's'}`;
+    b.onclick = () => { els.forEach((el) => { el.checked = false; }); loadListings(0); };
+    list.appendChild(b);
+  });
+  box.querySelector('p').textContent = options[0].els.length > 1
+    ? 'These switches together are hiding listings:'
+    : 'These switches are hiding listings:';
+  box.appendChild(list);
+}
 
 function renderStats(stats) {
   const parts = [`${stats.total || 0} listings`];
@@ -380,7 +465,7 @@ function renderListings(listings) {
   grid.innerHTML = listings.map(l => {
     const isNew = l.first_seen && new Date(l.first_seen).toDateString() === today;
     const priceHtml = l.price
-      ? `<div class="listing-price-tag">${formatPrice(l.price)}</div>`
+      ? `<div class="listing-price-tag">${formatPrice(l.price)}</div>${priceDropBadge(l)}`
       : `<div class="listing-price-tag is-muted">Price on request</div>`;
 
     const imgHtml = l.image
@@ -456,8 +541,10 @@ function renderListings(listings) {
     }
     if (l.bielik_verdict) {
       const tone = { 'verdict-positive': 'chip--ok', 'verdict-warning': 'chip--warn', 'verdict-danger': 'chip--bad' }[getVerdictClass(l.bielik_verdict)] || '';
-      chips.push(`<span class="chip ${tone}" style="cursor:pointer" onclick="event.stopPropagation(); openListingDetailModal('${escHtml(l.id)}')" title="Bielik AI verdict: ${escHtml(l.bielik_summary || l.bielik_verdict)}">${escHtml(l.bielik_verdict)}</span>`);
+      chips.push(`<span class="chip ${tone}" style="cursor:pointer" onclick="event.stopPropagation(); openDetails('${escHtml(l.id)}')" title="Bielik AI verdict: ${escHtml(l.bielik_summary || l.bielik_verdict)}">${escHtml(l.bielik_verdict)}</span>`);
     }
+    const fairChip = fairPriceChip(l);
+    if (fairChip) chips.push(fairChip);
     if (l.is_parts === 1) chips.push(`<span class="chip chip--warn" title="Sold for spares or a parts-only ad">Parts bike</span>`);
     if (inactiveBadge) chips.push(inactiveBadge);
 
@@ -466,6 +553,8 @@ function renderListings(listings) {
         <div class="listing-media">
           ${imgHtml}
           ${cvBadge}
+          <button type="button" class="media-star${l.watched ? ' is-on' : ''}" onclick="event.stopPropagation(); toggleCardWatch('${escHtml(l.id)}')"
+            aria-pressed="${l.watched ? 'true' : 'false'}" title="${l.watched ? 'On your watchlist' + (l.watch_note ? ': ' + escHtml(l.watch_note) : '') : 'Add to watchlist'}">${l.watched ? '★' : '☆'}</button>
           <div class="listing-price-fade">${priceHtml}</div>
         </div>
         <div class="listing-body">
@@ -476,9 +565,10 @@ function renderListings(listings) {
             ${freshChip}
           </div>
           <div class="chip-row">${chips.join('')}</div>
+          ${l.watched && l.watch_note ? `<p class="card-note" title="Your note">“${escHtml(l.watch_note)}”</p>` : ''}
         </div>
         <div class="listing-footer">
-          <button class="btn-card-details" onclick="event.stopPropagation(); openListingDetailModal('${escHtml(l.id)}')" title="Open listing details">
+          <button class="btn-card-details" onclick="event.stopPropagation(); openDetails('${escHtml(l.id)}')" title="Open listing details">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             Details
           </button>
@@ -587,63 +677,11 @@ function partLabel(p) {
   return ({ plastiki: 'plastics', felgi: 'rims' })[p] || p;
 }
 
-function formatPrice(n) {
-  if (!n && n !== 0) return '—';
-  return n.toLocaleString('en-GB') + ' PLN';
-}
-
-function formatLocalDate(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-GB');
-}
-
-function timeAgo(iso) {
-  if (!iso) return 'unknown';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return 'unknown';
-  const secs = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (secs < 60)     return 'just now';
-  if (secs < 3600)   return `${Math.floor(secs / 60)} min ago`;
-  if (secs < 86400)  return `${Math.floor(secs / 3600)} h ago`;
-  const days = Math.floor(secs / 86400);
-  if (days === 1)    return 'yesterday';
-  if (days < 7)      return `${days} days ago`;
-  const weeks = Math.floor(days / 7);
-  if (weeks < 5)     return weeks === 1 ? '1 week ago' : `${weeks} wk ago`;
-  const months = Math.floor(days / 30);
-  return months === 1 ? '1 month ago' : `${months} months ago`;
-}
-
-function escHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function setText(id, val) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = val;
-}
-
 function motorcycleIcon() {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
     <path d="M5 17H3a2 2 0 01-2-2v-2l3-3 2-4h7l2 4 2-1 2 2v4a2 2 0 01-2 2h-2"/>
     <circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/>
   </svg>`;
-}
-
-function showToast(msg, type = '') {
-  const el = document.createElement('div');
-  el.className = `toast ${type}`;
-  el.textContent = msg;
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 4000);
 }
 
 // Global listener for modal rejection
@@ -660,452 +698,33 @@ window.addEventListener('listing-rejected', (e) => {
 });
 
 // ──────────────────────────────────────────────
-// BIELIK AI & LISTING DETAIL MODAL CONTROLLER
+// CARD → DETAILS WINDOW (listing-modal.js)
 // ──────────────────────────────────────────────
 
-let currentModalListing = null;
-
-function getVerdictClass(verdict) {
-  if (!verdict) return 'verdict-positive';
-  const v = verdict.toLowerCase();
-  if (v.includes('warto') || v.includes('kupuj') || v.includes('dobr')) return 'verdict-positive';
-  if (v.includes('ostrożnie') || v.includes('dopytaj') || v.includes('uwaga')) return 'verdict-warning';
-  if (v.includes('błędny') || v.includes('odrzuć') || v.includes('nie')) return 'verdict-danger';
-  return 'verdict-positive';
+function findRendered(id) {
+  return currentRenderedListings.find((l) => String(l.id) === String(id))
+    || (cachedFallbackListings && cachedFallbackListings.find((l) => String(l.id) === String(id)));
 }
 
 function handleCardClick(event, id) {
-  // Ignore clicks on external link or secondary CV/reject action buttons
-  if (event.target.closest('a.listing-link, .card-menu, .media-badge, .badge-cv-hitl, .btn-cv-inspect, .hitl-tag-chip, .chip[onclick]')) {
-    return;
-  }
-  openListingDetailModal(id);
+  // Links, menus, badges and buttons inside the card do their own thing
+  if (event.target.closest('a, button, details, .chip[onclick]')) return;
+  openListingDetailModal(id, findRendered(id));
 }
 
-async function openListingDetailModal(id) {
-  if (!id) return;
-  const modal = document.getElementById('listingModal');
-  if (!modal) {
-    console.error('[Modal] listingModal not found in DOM');
-    return;
-  }
-
-  // 1. Immediately find listing from current in-memory listings
-  let listing = (currentRenderedListings && currentRenderedListings.find(l => String(l.id) === String(id))) ||
-                (cachedFallbackListings && cachedFallbackListings.find(l => String(l.id) === String(id)));
-
-  // If not yet in cache, create placeholder so modal opens instantly
-  if (!listing) {
-    listing = { id, title: 'Loading details...', model: '', price: null };
-  }
-  currentModalListing = listing;
-
-  // 2. Render initial data and open modal INSTANTLY (0ms latency for user)
-  try {
-    renderListingModalData(listing, []);
-    if (!modal.open) {
-      if (typeof modal.showModal === 'function') {
-        modal.showModal();
-      } else {
-        modal.setAttribute('open', '');
-      }
-    }
-  } catch (err) {
-    console.error('[Modal] Error rendering initial modal data:', err);
-  }
-
-  // 3. Asynchronously fetch full price history, cached description, and fresh Bielik data
-  try {
-    const res = await fetch(`/api/listing/${encodeURIComponent(id)}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.listing) {
-        currentModalListing = { ...currentModalListing, ...data.listing };
-        renderListingModalData(currentModalListing, data.priceHistory || []);
-      }
-    }
-  } catch (err) {
-    console.warn('[Modal] Background fetch of extra listing details failed:', err);
-  }
+function openDetails(id) {
+  openListingDetailModal(id, findRendered(id));
 }
 
-function closeListingModal() {
-  const modal = document.getElementById('listingModal');
-  if (modal) {
-    try {
-      if (typeof modal.close === 'function') {
-        modal.close();
-      } else {
-        modal.removeAttribute('open');
-      }
-    } catch (_) {}
-  }
+async function toggleCardWatch(id) {
+  const l = findRendered(id);
+  if (l) await setWatched(l, !l.watched);
 }
 
-function renderListingModalData(l, priceHistory = []) {
-  // Title & Model badges
-  setText('modalListingTitle', l.title || 'Yamaha Listing');
-  setText('modalListingModel', l.model || 'Unknown Model');
-
-  const is2T = l.engine ? l.engine === '2T' : (l.model && (l.model.includes('2T') || l.model.includes('YZ 250') || l.model.includes('DT') || l.model.includes('IT')));
-  setText('modalListingEngine', is2T ? '2-stroke (2T)' : '4-stroke (4T)');
-
-  // Verdict badge
-  const verdictEl = document.getElementById('modalListingVerdict');
-  if (l.bielik_verdict) {
-    verdictEl.style.display = 'inline-block';
-    verdictEl.textContent = l.bielik_verdict;
-    verdictEl.className = `modal-badge-verdict ${getVerdictClass(l.bielik_verdict)}`;
-  } else {
-    verdictEl.style.display = 'none';
-  }
-
-  // Image & Price
-  const imgEl = document.getElementById('modalListingImg');
-  if (l.image) {
-    imgEl.src = sizedPhoto(l.image);
-    imgEl.style.display = 'block';
-  } else {
-    imgEl.src = 'favicon.png';
-  }
-
-  const priceText = l.price ? formatPrice(l.price) : 'Price on request';
-  setText('modalListingPrice', priceText);
-
-  // Specs
-  const specsList = document.getElementById('modalSpecsList');
-  specsList.innerHTML = `
-    <div class="modal-spec-item">
-      <span class="modal-spec-label">Catalogue model:</span>
-      <span class="modal-spec-value">${escHtml(l.model || 'Unknown')}</span>
-    </div>
-    <div class="modal-spec-item">
-      <span class="modal-spec-label">Engine size:</span>
-      <span class="modal-spec-value">${l.cc ? l.cc + ' cm³' : 'Not given'}</span>
-    </div>
-    <div class="modal-spec-item">
-      <span class="modal-spec-label">Location:</span>
-      <span class="modal-spec-value">${escHtml(l.location || 'Polska')}</span>
-    </div>
-    <div class="modal-spec-item">
-      <span class="modal-spec-label">Source:</span>
-      <span class="modal-spec-value">${escHtml(l.source || 'OLX.pl')}</span>
-    </div>
-    <div class="modal-spec-item">
-      <span class="modal-spec-label">First seen:</span>
-      <span class="modal-spec-value">${l.first_seen ? `${formatLocalDate(l.first_seen)} (${timeAgo(l.first_seen)})` : '—'}</span>
-    </div>
-    <div class="modal-spec-item">
-      <span class="modal-spec-label">Listing status:</span>
-      <span class="modal-spec-value" id="modalActiveStatusValue" style="color:${l.is_active ? '#34d399' : '#f87171'}">
-        ${l.is_active ? 'Active on marketplace' : 'Archived / expired'}
-        <button type="button" class="btn-verify-live" onclick="verifyListingActiveLive('${escHtml(l.id)}', '${escHtml(l.url)}')">Verify live</button>
-      </span>
-    </div>
-    <div class="modal-spec-item">
-      <span class="modal-spec-label">Iconic Blue:</span>
-      <span class="modal-spec-value" style="color:${l.iconic_blue === 1 ? '#ffffff' : '#94a3b8'}">${l.iconic_blue === 1 ? 'Factory blue detected' : 'None / blue absent'}</span>
-    </div>
-  `;
-
-  // Price history (newest on top, diff compared to chronologically previous price)
-  const historyList = document.getElementById('modalPriceHistoryList');
-  if (priceHistory && priceHistory.length > 1) {
-    const sorted = [...priceHistory].sort((a, b) => new Date(b.recorded_at) - new Date(a.recorded_at));
-    const curr = l.currency || 'PLN';
-    historyList.innerHTML = sorted.map((ph, idx) => {
-      const earlier = sorted[idx + 1];
-      let diffHtml = '';
-      if (earlier) {
-        const diff = ph.price - earlier.price;
-        if (diff < 0) diffHtml = ` <span style="color:#34d399;font-weight:700;">(${diff.toLocaleString('pl-PL')} ${curr})</span>`;
-        if (diff > 0) diffHtml = ` <span style="color:#f87171;font-weight:700;">(+${diff.toLocaleString('pl-PL')} ${curr})</span>`;
-      }
-      return `
-        <div class="modal-price-history-row">
-          <span class="modal-price-history-date">${new Date(ph.recorded_at).toLocaleDateString('en-GB')}:</span>
-          <span class="modal-price-history-val">${ph.price ? ph.price.toLocaleString('pl-PL') : '—'} ${curr}${diffHtml}</span>
-        </div>`;
-    }).join('');
-  } else {
-    historyList.innerHTML = `<span style="color:#94a3b8;font-size:12px;">Price unchanged since first seen (${priceText}).</span>`;
-  }
-
-  // Links & actions
-  const linkEl = document.getElementById('modalExternalLink');
-  linkEl.href = l.url || '#';
-
-  const cvBtn = document.getElementById('modalInspectCvBtn');
-  cvBtn.onclick = () => {
-    window.lastOpenedListingModalId = l.id;
-    closeListingModal();
-    if (window.inspectCvListing) inspectCvListing(l.id);
-  };
-
-  // Description
-  const descEl = document.getElementById('modalDescBody');
-  if (l.description && l.description.trim()) {
-    descEl.textContent = l.description.trim();
-  } else {
-    descEl.innerHTML = `<span style="color:#94a3b8;font-style:italic;">This listing's description has not been fetched yet. It will appear after the next scraper run or after a Bielik analysis (local).</span>`;
-  }
-
-  // Bielik Panel Content
-  let analysis = null;
-  if (l.bielik_analysis) {
-    try { analysis = JSON.parse(l.bielik_analysis); } catch (_) {}
-  }
-  renderListingModalBielik(analysis);
-}
-
-function renderListingModalBielik(analysis) {
-  const btnText = document.getElementById('btnRunBielikText');
-  const badgesGrid = document.getElementById('bielikBadgesGrid');
-  const highlightsBox = document.getElementById('bielikHighlightsBox');
-  const highlightsList = document.getElementById('bielikHighlightsList');
-  const checkpointsBox = document.getElementById('bielikCheckpointsBox');
-  const checkpointsList = document.getElementById('bielikCheckpointsList');
-  const summaryText = document.getElementById('bielikSummaryText');
-  const subtitleEl = document.getElementById('bielikModelSubtitle');
-
-  if (!analysis) {
-    btnText.textContent = 'Analyse with Bielik';
-    badgesGrid.innerHTML = `
-      <span class="bielik-pill-feature feature-neutral">Awaiting analysis</span>
-      <span class="bielik-pill-feature feature-neutral">Yamaha knowledge base</span>
-      <span class="bielik-pill-feature feature-neutral">Generation & condition check</span>
-    `;
-    highlightsBox.style.display = 'none';
-    if (checkpointsBox) checkpointsBox.style.display = 'none';
-    summaryText.textContent = 'Click the button above to run the local Bielik 11B model (Ollama), backed by a dedicated knowledge base of factory Yamaha generations.';
-    subtitleEl.textContent = 'Local SpeakLeash Bielik 11B model (Ollama)';
-    return;
-  }
-
-  btnText.textContent = 'Ponowna analiza (Ollama)';
-  if (analysis.model_used) {
-    const fam = analysis.model_family ? `${analysis.model_family} · ` : '';
-    subtitleEl.textContent = `${fam}Model: ${analysis.model_used} · Wygenerowano: ${analysis.analyzed_at ? new Date(analysis.analyzed_at).toLocaleTimeString('pl-PL') : 'teraz'}`;
-  }
-
-  // Badges
-  const badges = [];
-
-  // Model & Generation from Knowledge Base
-  if (analysis.generation_name) {
-    badges.push(`<span class="bielik-pill-feature feature-positive" title="Generacja z Bazy Wiedzy Yamahy">${escHtml(analysis.generation_name)}</span>`);
-  }
-
-  // Factory consistency
-  if (analysis.factory_consistency) {
-    const isWarning = analysis.factory_consistency.toLowerCase().includes('niezgodn') || analysis.factory_consistency.toLowerCase().includes('anomali');
-    badges.push(`<span class="bielik-pill-feature ${isWarning ? 'feature-warning' : 'feature-neutral'}" title="Consistency check against the factory specification">${escHtml(analysis.factory_consistency)}</span>`);
-  }
-
-  // Model-specific Kayaba SSS (only if applicable to this model family)
-  if (analysis.has_kayaba_sss === true) {
-    badges.push(`<span class="bielik-pill-feature feature-positive" title="Zawieszenie Kayaba Speed Sensitive System (fabryczne dla tego rocznika)">Zawieszenie Kayaba SSS</span>`);
-  } else if (analysis.has_kayaba_sss === false) {
-    badges.push(`<span class="bielik-pill-feature feature-warning" title="Older model year or no Kayaba SSS suspension">No Kayaba SSS</span>`);
-  }
-
-  // Model-specific Aluminum Frame (only if applicable to this model family)
-  if (analysis.has_aluminum_frame === true) {
-    badges.push(`<span class="bielik-pill-feature feature-positive" title="Fabryczna rama aluminiowa">Rama aluminiowa</span>`);
-  } else if (analysis.has_aluminum_frame === false) {
-    badges.push(`<span class="bielik-pill-feature feature-neutral" title="Rama stalowa">Rama stalowa</span>`);
-  }
-
-  // Engine type
-  if (analysis.engine_type) {
-    badges.push(`<span class="bielik-pill-feature feature-neutral">Silnik ${escHtml(analysis.engine_type)}</span>`);
-  }
-
-  // Year
-  if (analysis.year) {
-    badges.push(`<span class="bielik-pill-feature feature-neutral">Rocznik ${escHtml(analysis.year)}</span>`);
-  }
-
-  // Mileage (MTH vs km)
-  const mileageVal = analysis.mileage_total || analysis.total_hours;
-  if (mileageVal) {
-    const label = (analysis.meter_unit === 'km' || String(mileageVal).toLowerCase().includes('km')) ? 'Mileage' : 'Total mileage';
-    badges.push(`<span class="bielik-pill-feature feature-neutral">${label}: ${escHtml(mileageVal)}</span>`);
-  }
-
-  const rebuildVal = analysis.mileage_since_rebuild || analysis.hours_since_rebuild;
-  if (rebuildVal) {
-    badges.push(`<span class="bielik-pill-feature feature-positive">Od remontu: ${escHtml(rebuildVal)}</span>`);
-  }
-
-  if (analysis.engine_status && (!mileageVal || !analysis.engine_status.includes(mileageVal))) {
-    badges.push(`<span class="bielik-pill-feature feature-positive">Stan: ${escHtml(analysis.engine_status)}</span>`);
-  }
-
-  // Registration
-  if (analysis.is_registered === true) {
-    badges.push(`<span class="bielik-pill-feature feature-positive">Zarejestrowany / Homologacja</span>`);
-  } else if (analysis.is_registered === false) {
-    badges.push(`<span class="bielik-pill-feature feature-neutral">No homologation</span>`);
-  }
-
-  badgesGrid.innerHTML = badges.join('');
-
-  // Highlights
-  if (analysis.highlights && analysis.highlights.length) {
-    highlightsBox.style.display = 'block';
-    highlightsList.innerHTML = analysis.highlights.map(h => `<li>${escHtml(h)}</li>`).join('');
-  } else {
-    highlightsBox.style.display = 'none';
-  }
-
-  // Buyer Checkpoints
-  if (checkpointsBox && checkpointsList) {
-    const checkpoints = analysis.buyer_checkpoints || [];
-    if (checkpoints.length) {
-      checkpointsBox.style.display = 'block';
-      checkpointsList.innerHTML = checkpoints.map(c => `<li>${escHtml(c)}</li>`).join('');
-    } else {
-      checkpointsBox.style.display = 'none';
-    }
-  }
-
-  // Summary
-  summaryText.textContent = analysis.summary || 'No summary available.';
-
-  // Verdict badge in header
-  const verdictEl = document.getElementById('modalListingVerdict');
-  if (analysis.verdict) {
-    verdictEl.style.display = 'inline-block';
-    verdictEl.textContent = analysis.verdict;
-    verdictEl.className = `modal-badge-verdict ${getVerdictClass(analysis.verdict)}`;
-  }
-}
-
-async function triggerBielikAnalysis() {
-  if (!currentModalListing) return;
-  const btn = document.getElementById('btnRunBielik');
-  const btnText = document.getElementById('btnRunBielikText');
-  const loading = document.getElementById('bielikLoading');
-  const content = document.getElementById('bielikContent');
-
-  btn.disabled = true;
-  btnText.textContent = 'Analizowanie…';
-  loading.style.display = 'flex';
-  content.style.opacity = '0.35';
-
-  try {
-    const res = await fetch(`/api/bielik/analyze/${encodeURIComponent(currentModalListing.id)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ force: true })
-    });
-
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      throw new Error(errData.error || `HTTP ${res.status}`);
-    }
-
-    const data = await res.json();
-    if (data.listing) {
-      currentModalListing = { ...currentModalListing, ...data.listing };
-      const idx = currentRenderedListings.findIndex(l => l.id === currentModalListing.id);
-      if (idx !== -1) {
-        currentRenderedListings[idx] = currentModalListing;
-        renderListings(currentRenderedListings);
-      }
-    }
-
-    renderListingModalBielik(data.analysis);
-    if (currentModalListing.description) {
-      document.getElementById('modalDescBody').textContent = currentModalListing.description;
-    }
-  } catch (err) {
-    alert(`Bielik AI error: ${err.message}\nMake sure Ollama is running on http://localhost:11434.`);
-  } finally {
-    btn.disabled = false;
-    btnText.textContent = 'Ponowna analiza';
-    loading.style.display = 'none';
-    content.style.opacity = '1';
-  }
-}
-
-// Grid card click delegation & Light dismiss for modal
-document.addEventListener('DOMContentLoaded', () => {
-  const grid = document.getElementById('listingsGrid');
-  if (grid) {
-    grid.addEventListener('click', (e) => {
-      // Don't intercept clicks on external links, delete/reject buttons, or CV badge inspection
-      if (e.target.closest('a.listing-link, .card-menu, .media-badge, .badge-cv-hitl, .btn-cv-inspect, .hitl-tag-chip, .chip[onclick]')) {
-        return;
-      }
-      const card = e.target.closest('.listing-card');
-      if (card && card.dataset.id) {
-        openListingDetailModal(card.dataset.id);
-      }
-    });
-  }
-
-  const modal = document.getElementById('listingModal');
-  if (modal) {
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) {
-        closeListingModal();
-      }
-    });
-  }
-});
-
-async function verifyListingActiveLive(id, url) {
-  const statusEl = document.getElementById('modalActiveStatusValue');
-  if (!id || !url || !statusEl) return;
-
-  statusEl.innerHTML = `<span style="color:#f59e0b;animation:pulse 1.5s infinite">Checking on OLX…</span>`;
-
-  try {
-    const res = await fetch('/api/check-listing-active', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, url })
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-
-    const isActive = data.isActive === true;
-    statusEl.innerHTML = `
-      <span style="color:${isActive ? '#34d399' : '#f87171'}">
-        ${isActive ? 'Active on marketplace' : 'Archived / expired (' + (data.reason || 'Ended') + ')'}
-      </span>
-      <button type="button" class="btn-verify-live" onclick="verifyListingActiveLive('${escHtml(id)}', '${escHtml(url)}')">Check again</button>
-    `;
-
-    // If fresh image was discovered during verification, update modal image
-    if (data.freshImage && (!currentModalListing.image || currentModalListing.image.includes('placeholder'))) {
-      currentModalListing.image = data.freshImage;
-      const imgEl = document.getElementById('modalListingImg');
-      if (imgEl) imgEl.src = sizedPhoto(data.freshImage);
-    }
-
-    if (currentModalListing && currentModalListing.id === id) {
-      currentModalListing.is_active = isActive ? 1 : 0;
-    }
-    const idx = currentRenderedListings.findIndex(l => l.id === id);
-    if (idx !== -1) {
-      currentRenderedListings[idx].is_active = isActive ? 1 : 0;
-      renderListings(currentRenderedListings);
-    }
-  } catch (err) {
-    statusEl.innerHTML = `
-      <span style="color:#f87171">Check failed: ${escHtml(err.message)}</span>
-      <button type="button" class="btn-verify-live" onclick="verifyListingActiveLive('${escHtml(id)}', '${escHtml(url)}')">Retry</button>
-    `;
-  }
-}
-
-window.openListingDetailModal = openListingDetailModal;
-window.closeListingModal = closeListingModal;
-window.handleCardClick = handleCardClick;
-window.triggerBielikAnalysis = triggerBielikAnalysis;
-window.verifyListingActiveLive = verifyListingActiveLive;
-
-
+// The details window changed a listing (watchlist): redraw that card in place
+window.onListingChanged = (listing) => {
+  const i = currentRenderedListings.findIndex((l) => l.id === listing.id);
+  if (i === -1) return;
+  currentRenderedListings[i] = { ...currentRenderedListings[i], ...listing };
+  renderListings(currentRenderedListings);
+};

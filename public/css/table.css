@@ -356,3 +356,20 @@
     max-width: none;
   }
 }
+
+/* Watchlist star + note in the title cell */
+.table-star {
+  margin-right: var(--sp-1);
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--white-60);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.table-star.is-on, .table-star:hover { color: var(--white); }
+.table-note { margin-top: 2px; font-size: var(--fs-xs); font-style: italic; color: var(--white-80); }
+.table-title-row { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.table-title-row .table-star { margin: 1px 0 0; }

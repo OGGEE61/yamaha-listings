@@ -1148,3 +1148,159 @@
 .btn-qual-save:hover {
   background: var(--blue-700);
 }
+
+/* ── Details window, v2: gallery left, facts right ─────────────────────── */
+
+.listing-modal .modal-grid {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+}
+@media (max-width: 860px) {
+  .listing-modal .modal-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.listing-modal .modal-col-left,
+.listing-modal .modal-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.gallery { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+.gallery-main {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--black);
+}
+.gallery-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+.gallery-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--scrim-75);
+  color: var(--white);
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+.gallery-nav:hover { background: var(--brand); }
+.gallery-nav.is-prev { left: var(--sp-2); }
+.gallery-nav.is-next { right: var(--sp-2); }
+.gallery-nav[hidden] { display: none; }
+
+.gallery-count {
+  position: absolute;
+  right: var(--sp-2);
+  bottom: var(--sp-2);
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: var(--scrim-75);
+  color: var(--white);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.gallery-count:empty { display: none; }
+
+.gallery-thumbs { display: flex; gap: var(--sp-2); overflow-x: auto; scrollbar-width: thin; }
+.gallery-thumb {
+  flex: none;
+  width: 72px;
+  height: 54px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--black);
+  cursor: pointer;
+  opacity: 0.6;
+}
+.gallery-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gallery-thumb.is-active { border-color: var(--white); opacity: 1; }
+.gallery-thumb:hover { opacity: 1; }
+
+/* Price block */
+.modal-price-card { display: flex; flex-direction: column; gap: var(--sp-2); }
+.modal-price-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.modal-price {
+  font-family: var(--font-display);
+  font-size: var(--fs-3xl);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--white);
+}
+.modal-fair { font-size: var(--fs-md); color: var(--white-80); line-height: 1.5; }
+.modal-fair:empty { display: none; }
+.is-down { color: var(--green-400); }
+.is-up { color: var(--red-400); }
+
+/* Buttons: one primary, one secondary, one plain link */
+.listing-modal .modal-actions-row { flex-direction: row; flex-wrap: wrap; }
+.listing-modal .btn-modal-primary,
+.listing-modal .btn-modal-secondary { flex: 1 1 180px; }
+.listing-modal .btn-modal-primary { background: var(--brand); border: 1px solid var(--brand); }
+.listing-modal .btn-modal-primary:hover { background: var(--brand-hover); box-shadow: none; }
+.listing-modal .btn-modal-secondary { background: transparent; color: var(--white); border: 1px solid var(--white-40); }
+.listing-modal .btn-modal-secondary.is-watched { background: var(--white); color: var(--black); border-color: var(--white); }
+.btn-modal-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--white-80);
+  font: 600 var(--fs-sm) var(--font-sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.btn-modal-link:hover { color: var(--white); }
+
+/* Watchlist note */
+.modal-note { display: flex; flex-direction: column; gap: var(--sp-2); }
+.modal-note[hidden] { display: none; }
+.modal-note textarea {
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--white-40);
+  border-radius: var(--radius-sm);
+  background: var(--grey-light);
+  color: var(--black);
+  font: 500 var(--fs-md) var(--font-sans);
+  resize: vertical;
+}
+.modal-note-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--white-80); }
+.btn-note-save {
+  height: 32px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--white-60);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--white);
+  font: 600 var(--fs-sm) var(--font-sans);
+  cursor: pointer;
+}
+.btn-note-save:hover { background: var(--white); color: var(--black); }
+
+/* Details rows, description, history, Bielik */
+.listing-modal .modal-spec-item { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.listing-modal .modal-spec-value { text-align: right; }
+.listing-modal .modal-desc-body { max-height: none; overflow: visible; white-space: normal; color: var(--slate-200); }
+.listing-modal .modal-desc-body a { color: var(--white); font-weight: 700; }
+.modal-muted { color: var(--slate-400); font-size: var(--fs-sm); }
+.modal-bielik-card {
+  padding: 14px 16px;
+  border: 1px solid var(--white-10);
+  border-radius: var(--radius-md);
+  background: var(--inset-ink);
+}
+.modal-bielik-card[hidden], #bielikCheckpointsBox[hidden] { display: none; }
+.modal-bielik-card .bielik-badges-grid { margin: var(--sp-2) 0; }
+.modal-bielik-card ul { margin: var(--sp-2) 0 0; padding-left: 18px; }
+.modal-badge-verdict[hidden], .modal-badge-engine[hidden] { display: none; }

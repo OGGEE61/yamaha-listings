@@ -390,3 +390,50 @@
   flex: none;
   white-space: nowrap;
 }
+
+/* ── Review page head: one line of progress ── */
+.review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-3) var(--sp-6);
+  margin-bottom: var(--sp-6);
+  color: var(--on-page);
+}
+.review-title {
+  margin: 0 0 var(--sp-1);
+  font-family: var(--font-display);
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+}
+.review-summary { margin: 0; font-size: var(--fs-base); }
+.review-progress {
+  width: min(420px, 100%);
+  height: 6px;
+  margin-top: var(--sp-2);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--white-20);
+}
+.review-progress span { display: block; height: 100%; width: 0; background: var(--white); transition: width 0.3s; }
+.review-keys { margin: 0; font-size: var(--fs-sm); color: var(--white-80); }
+
+/* Card actions: the decision on top, the rest underneath, nothing cut off */
+.verify-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+.verify-actions .btn-action { padding: 10px 8px; }
+.btn-yes { background: var(--brand); border: 1px solid var(--white-60); box-shadow: none; }
+.verify-actions .btn-inspect-mini,
+.verify-actions .btn-reject-listing { padding: 8px; font-size: var(--fs-sm); }
+.btn-inspect-mini { color: var(--white); }
+
+/* Review switches: plain rows on the page, like the filter panel (no grey boxes) */
+.verify-toggles { gap: var(--sp-5); margin-bottom: 0; }
+.verify-toggles .toggle-container { padding: 0; background: transparent; border: 0; }
+.verify-toggles .toggle-label { color: var(--on-page); }
+.verify-toggles .toggle-container input:checked + .toggle-slider { background: var(--white); }
+.verify-toggles .toggle-container input:checked + .toggle-slider::before { background: var(--brand); }

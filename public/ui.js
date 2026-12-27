@@ -1,6 +1,7 @@
 /**
  * Small shared UI behaviours (no data logic):
  *  - filter sidebar (drawer on phones) and the removable active-filter chips
+ *  - formatting helpers, price-drop badge and the fair-price hint shared by Cards, Table and the details window
  *  - pick the OLX photo size to display
  */
 
@@ -23,7 +24,7 @@ function renderActiveFilters() {
     if (el.type === 'checkbox') {
       if (el.checked === el.defaultChecked) return;
       const name = el.closest('label').querySelector('.toggle-label').textContent.trim();
-      label = el.checked ? name : `Not: ${name}`;
+      label = el.checked ? name : (el.dataset.offLabel || `Not: ${name}`);
     } else if (el.value) {
       label = el.tagName === 'SELECT' ? el.options[el.selectedIndex].text
         : el.type === 'number' ? `${el.id === 'filterMin' ? 'From' : 'To'} ${el.value} PLN`
@@ -72,4 +73,109 @@ document.addEventListener('toggle', (event) => {
 function sizedPhoto(src) {
   if (!src || !src.includes('olxcdn.com')) return src;
   return src.replace(/;s=[^/]*$/, '') + ';s=1000x1000';
+}
+
+// ── Formatting ──
+
+function showToast(msg, type = '') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+
+function formatPrice(n) {
+  if (!n && n !== 0) return '—';
+  return n.toLocaleString('en-GB') + ' PLN';
+}
+
+function formatLocalDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB');
+}
+
+function timeAgo(iso) {
+  if (!iso) return 'unknown';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return 'unknown';
+  const secs = Math.floor((Date.now() - d.getTime()) / 1000);
+  if (secs < 60)     return 'just now';
+  if (secs < 3600)   return `${Math.floor(secs / 60)} min ago`;
+  if (secs < 86400)  return `${Math.floor(secs / 3600)} h ago`;
+  const days = Math.floor(secs / 86400);
+  if (days === 1)    return 'yesterday';
+  if (days < 7)      return `${days} days ago`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5)     return weeks === 1 ? '1 week ago' : `${weeks} wk ago`;
+  const months = Math.floor(days / 30);
+  return months === 1 ? '1 month ago' : `${months} months ago`;
+}
+
+function escHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function setText(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
+// "↓ 4,000 PLN (−11%)" when the asking price is below the highest price we recorded
+function priceDropBadge(l) {
+  if (!l.price || !l.peak_price || l.peak_price <= l.price) return '';
+  const drop = l.peak_price - l.price;
+  const pct = Math.round((drop / l.peak_price) * 100);
+  return `<span class="price-drop" title="Was ${formatPrice(l.peak_price)} at its highest, now ${formatPrice(l.price)}">↓ ${formatPrice(drop)}${pct ? ` (−${pct}%)` : ''}</span>`;
+}
+
+// ── Fair price: median asking price of similar bikes (same model, model year within ±2) ──
+// Uses every whole bike we have recorded, sold ones included; needs at least 4 to say anything.
+
+let priceGuide = null;
+let priceGuidePromise = null;
+
+function loadPriceGuide() {
+  if (!priceGuidePromise) {
+    priceGuidePromise = fetch('/api/price-guide')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => { priceGuide = rows; })
+      .catch(() => { priceGuide = []; });
+  }
+  return priceGuidePromise;
+}
+
+function fairPrice(l) {
+  if (!priceGuide || !l.price || !l.year || !l.model || l.is_parts === 1) return null;
+  const year = Number(l.year);
+  const prices = priceGuide
+    .filter((r) => r.id !== l.id && r.model === l.model && Math.abs(Number(r.year) - year) <= 2)
+    .map((r) => r.price)
+    .sort((a, b) => a - b);
+  if (prices.length < 4) return null;
+  const mid = Math.floor(prices.length / 2);
+  const median = prices.length % 2 ? prices[mid] : Math.round((prices[mid - 1] + prices[mid]) / 2);
+  return { median, count: prices.length, from: year - 2, to: year + 2, diffPct: Math.round(((l.price - median) / median) * 100) };
+}
+
+function fairPriceSentence(l, f) {
+  const where = f.diffPct <= -5 ? `<b class="is-down">${-f.diffPct}% below</b>` : f.diffPct >= 5 ? `<b class="is-up">${f.diffPct}% above</b>` : '<b>about</b>';
+  return `${where} the typical asking price of ${formatPrice(f.median)} for a ${escHtml(l.model)} from ${f.from}–${f.to} (${f.count} listings seen).`;
+}
+
+// Card chip, only when the gap is big enough to matter
+function fairPriceChip(l) {
+  const f = fairPrice(l);
+  if (!f || Math.abs(f.diffPct) < 10) return '';
+  const below = f.diffPct < 0;
+  return `<span class="chip ${below ? 'chip--ok' : 'chip--muted'}" title="Typical asking price for a ${escHtml(l.model)} from ${f.from}–${f.to}: ${formatPrice(f.median)} (${f.count} listings)">${Math.abs(f.diffPct)}% ${below ? 'below' : 'above'} typical</span>`;
 }

@@ -927,3 +927,58 @@
 
 /* Parts bikes sit at the end of the grid; soften them so whole bikes stand out */
 .listing-card.is-parts .listing-media { opacity: 0.65; }
+
+/* Price drop: "↓ 4,000 PLN (−11%)" next to the price (cards) or under it (table) */
+.listing-price-fade {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.price-drop {
+  display: inline-block;
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: var(--green-500);
+  color: var(--white);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.table-price .price-drop {
+  margin-top: var(--sp-1);
+  font-size: var(--fs-xs);
+}
+
+/* Watchlist star on the photo (top left; the colour-check badge sits top right) */
+.media-star {
+  position: absolute;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--white-20);
+  border-radius: var(--radius-sm);
+  background: var(--scrim-75);
+  color: var(--white);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.media-star:hover { background: var(--brand); }
+.media-star.is-on { background: var(--white); color: var(--brand); border-color: var(--white); }
+
+.card-note {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-sm);
+  font-style: italic;
+  color: var(--white-80);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -185,6 +185,26 @@ function fetchWithPuppeteer(url) {
 // OLX SCRAPER
 // ──────────────────────────────────────────────
 
+
+// OLX's JSON-LD names only the district for big cities ("Bemowo"), so searching "Warszawa" missed them.
+// The page's prerendered state has the full place: build "Warszawa, Bemowo" from it, keyed by listing URL.
+function olxPlaces(html) {
+  const places = new Map();
+  const m = html.match(/window\.__PRERENDERED_STATE__\s*=\s*("(?:[^"\\]|\\.)*")/);
+  if (!m) return places;
+  try {
+    const ads = JSON.parse(JSON.parse(m[1]))?.listing?.listing?.ads || [];
+    for (const ad of ads) {
+      const loc = ad.location || {};
+      if (!ad.url || !loc.cityName) continue;
+      places.set(ad.url.split('?')[0], loc.districtName ? `${loc.cityName}, ${loc.districtName}` : loc.cityName);
+    }
+  } catch (err) {
+    console.warn('[OLX] Could not read places from the page state:', err.message);
+  }
+  return places;
+}
+
 async function scrapeOLX(pageNum = 1, searchUrl) {
   const url = pageNum === 1
     ? searchUrl
@@ -198,6 +218,7 @@ async function scrapeOLX(pageNum = 1, searchUrl) {
 
   const listings = [];
   let hasMore = false;
+  const placeByUrl = olxPlaces(html);
 
   // ── Parse JSON-LD schema (most reliable) ──
   const jsonLdRegex = /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi;
@@ -211,8 +232,8 @@ async function scrapeOLX(pageNum = 1, searchUrl) {
           const modelName = determineYamahaModel(title);
           if (!modelName) continue;
 
-          const location = offer.areaServed ? (offer.areaServed.name || '') : '';
           const cleanUrl = offer.url ? offer.url.split('?')[0] : '';
+          const location = placeByUrl.get(cleanUrl) || (offer.areaServed ? (offer.areaServed.name || '') : '');
 
           listings.push({
             id: cleanUrl ? cleanUrl.split('/').filter(Boolean).pop() : null,
