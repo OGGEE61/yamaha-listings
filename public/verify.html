@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="css/tokens.css?v=12" />
   <link rel="stylesheet" href="css/base.css?v=10" />
   <link rel="stylesheet" href="css/components.css?v=12" />
-  <link rel="stylesheet" href="css/hitl.css?v=11" />
+  <link rel="stylesheet" href="css/hitl.css?v=12" />
   <link rel="stylesheet" href="css/modals.css?v=12" />
 </head>
 <body>
@@ -63,6 +63,7 @@
     <!-- Filter and View Mode Toolbar -->
     <div class="section-header" style="flex-wrap: wrap; gap: 14px; margin-bottom: 20px;">
       <div class="review-modes" role="tablist" aria-label="What to review">
+        <button class="cv-mode-btn" data-mode="question" onclick="setReviewMode('question')" title="Listings you reviewed where the AI says something else: look again and confirm">In question</button>
         <button class="cv-mode-btn active" data-mode="look" onclick="setReviewMode('look')" title="The two AI models disagree, or the verdict is unsure (below 85%)">Needs a look</button>
         <button class="cv-mode-btn" data-mode="spot" onclick="setReviewMode('spot')" title="12 random bikes the AI is sure are NOT blue: checks how many blue bikes it misses (new sample every day)">Spot-check</button>
         <button class="cv-mode-btn" data-mode="all" onclick="setReviewMode('all')" title="Everything you have not reviewed, least sure first">All unreviewed</button>
@@ -98,6 +99,121 @@
       document.querySelectorAll('.review-modes .cv-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
       renderCards();
     }
+
+    // ── "In question": listings you reviewed where an AI verdict differs from yours ──
+    let questions = [];
+    const PART_NAMES = { front_fender: 'front fender', rear_fender: 'rear fender', shrouds: 'shrouds', side_panels: 'side panels',
+      number_plate: 'number plate', fork_guards: 'fork guards', tank_cover: 'tank cover', rims: 'rims' };
+
+    async function loadQuestions() {
+      try {
+        const res = await fetch('/api/cv/questions');
+        if (!res.ok) return;
+        questions = (await res.json()).questions || [];
+      } catch (_) { questions = []; }
+      updateQuestionCount();
+      if (reviewMode === 'question') renderCards();
+    }
+
+    function updateQuestionCount() {
+      const btn = document.querySelector('.review-modes [data-mode="question"]');
+      if (btn) btn.dataset.count = questions.filter(q => q.reviews < 2).length;
+    }
+
+    function questionPhotos(q) {
+      // Reviewed listings keep copies of their photos; none means OLX had deleted them all already
+      // (the old links now show OLX's grey placeholder, so they are not worth showing)
+      const urls = Array.from({ length: q.archived || 0 }, (_, i) => `/api/cv/photo/${encodeURIComponent(q.id)}/${i}`);
+      if (!urls.length) return '<p class="question-nophoto">No photos left: OLX deleted them before they could be kept.</p>';
+      return urls.map((u, i) => `<a href="${escHtml(u)}" target="_blank" rel="noopener" title="Open full size">
+        <img src="${escHtml(u)}" alt="Photo ${i + 1}" loading="lazy" onerror="this.closest('a').classList.add('is-gone')"></a>`).join('');
+    }
+
+    function verdictBox(label, verdict, confidence, reason, extraClass = '') {
+      const pct = typeof confidence === 'number' ? ` · ${Math.round(confidence * 100)}% sure` : '';
+      return `<div class="q-verdict ${extraClass}">
+        <span class="q-label">${label}</span>
+        <b>${verdict === 1 ? 'Blue' : verdict === 0 ? 'Not blue' : '—'}${verdict == null ? '' : pct}</b>
+        ${reason ? `<small>${escHtml(reason)}</small>` : ''}
+      </div>`;
+    }
+
+    // What the new check read, per model and part (only for the latest evaluation)
+    function partsSeen(q) {
+      let votes = [];
+      try { votes = JSON.parse(q.new_votes || 'null')?.votes || []; } catch (_) {}
+      if (!votes.length) return '';
+      return `<div class="question-parts">${votes.map(v => `
+        <div class="q-parts-row"><span class="q-label">${escHtml(v.model)} saw</span>
+          ${v.parts.length ? v.parts.map(x => {
+            const hex = /^#[0-9a-f]{6}$/i.test(x.hex) ? x.hex : '#888888';
+            return `<span class="q-part${x.counts ? ' is-blue' : ''}" title="${escHtml(x.hex)}${x.base ? '' : ' (sticker / graphics)'}"><i style="background:${hex}"></i>${escHtml(PART_NAMES[x.part] || x.part)}: ${escHtml(x.colour)}${x.base ? '' : ' (sticker)'}</span>`;
+          }).join('') : '<span class="q-part">no parts listed</span>'}
+          ${v.blueGraphics ? '<span class="q-part is-graphics">blue graphics on the plastics</span>' : ''}
+        </div>`).join('')}</div>`;
+    }
+
+    function renderQuestions(grid) {
+      document.getElementById('count-badge').textContent = questions.filter(q => q.reviews < 2).length;
+      if (!questions.length) {
+        grid.innerHTML = `<div class="empty-state"><h3>Nothing in question</h3><p>Every AI verdict matches your reviews.</p></div>`;
+        return;
+      }
+      grid.innerHTML = `<p class="question-intro">You reviewed these, and at least one AI check says otherwise. Look at the photos and confirm.
+        Tick <b>only the graphics are blue</b> when the plastics themselves are another colour and the blue comes from stickers.</p>` +
+        questions.map(q => {
+          const date = (iso) => iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
+          const status = q.reviews > 1
+            ? `<span class="q-status is-done">Confirmed ${date(q.labeled_at)}: ${q.human_verdict ? 'Blue' : 'Not blue'}${q.tag ? ` (${escHtml(q.tag)})` : ''}</span>`
+            : '<span class="q-status">Not confirmed yet</span>';
+          return `<article class="question-row" id="q-${escHtml(q.id)}">
+            <header class="question-head">
+              <a href="${escHtml(q.url)}" target="_blank" rel="noopener" class="question-title">${escHtml(q.title)}</a>
+              <span class="question-meta">${escHtml([q.bike, q.year].filter(Boolean).join(' · '))} · ${q.is_active ? 'still listed' : 'no longer listed'}</span>
+            </header>
+            <div class="question-photos">${questionPhotos(q)}</div>
+            <div class="question-verdicts">
+              ${verdictBox(`You · ${date(q.labeled_at)}${q.tag ? ` · ${escHtml(q.tag)}` : ''}`, q.human_verdict, null, '', 'is-you')}
+              ${verdictBox(`Old check · ${escHtml(q.old_model || 'model not recorded')}`, q.old_verdict, q.old_confidence, q.old_reason, q.old_verdict != null && q.old_verdict !== q.human_verdict ? 'is-diff' : '')}
+              ${verdictBox(`New check · ${escHtml(q.new_model || 'not evaluated')}`, q.new_verdict, q.new_confidence, q.new_reason, q.new_verdict != null && q.new_verdict !== q.human_verdict ? 'is-diff' : '')}
+            </div>
+            ${partsSeen(q)}
+            <div class="question-decide">
+              <span class="q-label">Your decision</span>
+              <button class="btn-action btn-yes" onclick="decideQuestion('${escHtml(q.id)}', true)">Blue</button>
+              <button class="btn-action btn-no" onclick="decideQuestion('${escHtml(q.id)}', false)">Not blue</button>
+              <label class="q-graphics"><input type="checkbox" id="qg-${escHtml(q.id)}" ${q.tag === 'blue graphics' ? 'checked' : ''}> only the graphics are blue</label>
+              ${status}
+            </div>
+          </article>`;
+        }).join('');
+    }
+
+    async function decideQuestion(id, isBlue) {
+      const q = questions.find(x => x.id === id);
+      const row = document.getElementById(`q-${id}`);
+      const tag = document.getElementById(`qg-${id}`)?.checked ? 'blue graphics' : null;
+      if (row) row.style.opacity = '0.6';
+      try {
+        const res = await fetch('/api/verify-blue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, isBlue, tag }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        Object.assign(q, { human_verdict: isBlue ? 1 : 0, tag, reviews: q.reviews + 1, labeled_at: new Date().toISOString() });
+        const item = listings.find(l => l.id === id);
+        if (item) Object.assign(item, { iconic_blue: isBlue ? 1 : 0, iconic_blue_verified: 1, iconic_blue_tag: tag });
+        updateQuestionCount();
+        updateKpis();
+        renderCards();
+        showToast(`Saved: ${isBlue ? 'Blue' : 'Not blue'}${tag ? ' (blue graphics)' : ''}`);
+      } catch (e) {
+        if (row) row.style.opacity = '1';
+        alert('Could not save: ' + e.message);
+      }
+    }
+    window.decideQuestion = decideQuestion;
 
     const votesOf = (l) => { try { return JSON.parse(l.iconic_blue_votes || 'null')?.votes || []; } catch (_) { return []; } };
     const modelsDisagree = (l) => { const v = votesOf(l); return v.length > 1 && v.some(x => x.blue !== v[0].blue); };
@@ -289,6 +405,10 @@
       const needsLook = (l) => modelsDisagree(l) || conf(l) < CONFIDENT;
       const byConf = (a, b) => modelsDisagree(b) - modelsDisagree(a) || conf(a) - conf(b);
 
+      const grid0 = document.getElementById('grid');
+      grid0.classList.toggle('is-questions', reviewMode === 'question');
+      if (reviewMode === 'question') { renderQuestions(grid0); return; }
+
       let filtered;
       if (reviewMode === 'look') filtered = open.filter(needsLook).sort(byConf);
       else if (reviewMode === 'spot') filtered = open.filter(l => l.iconic_blue === 0 && !needsLook(l)).sort((a, b) => dailyRank(a.id) - dailyRank(b.id)).slice(0, 12);
@@ -296,7 +416,7 @@
       else filtered = checked.filter(l => l.iconic_blue_verified === 1);
       document.querySelectorAll('.review-modes .cv-mode-btn').forEach(btn => {
         const n = { look: open.filter(needsLook).length, all: open.length, done: checked.length - open.length }[btn.dataset.mode];
-        btn.dataset.count = n ?? '';
+        if (n !== undefined) btn.dataset.count = n;
       });
 
       document.getElementById('count-badge').textContent = filtered.length;
@@ -477,7 +597,7 @@
       renderCards();
     });
 
-    document.addEventListener('DOMContentLoaded', () => { loadData(); loadCheckedBy(); });
+    document.addEventListener('DOMContentLoaded', () => { loadData(); loadCheckedBy(); loadQuestions(); });
   </script>
 </body>
 </html>

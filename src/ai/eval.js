@@ -4,11 +4,13 @@
  * Runs the current check (vision.js) on every listing you reviewed, using the archived copies
  * of its photos (cv_photos) when there are any, else the live OLX photos. Prints how often it
  * agrees with you, next to the check that produced the stored verdicts, and how well its
- * confidence predicts being right. Writes nothing to the database.
+ * confidence predicts being right. Saves each result in cv_eval (only there: verdicts shown on
+ * the site are untouched), which the Review page's "In question" list uses.
  *
  *   node src/ai/eval.js                 # every reviewed listing
  *   node src/ai/eval.js --limit 20      # the first 20
- *   node src/ai/eval.js --out file.json # also save every result
+ *   node src/ai/eval.js --out file.json # also write every result to a file
+ *   node src/ai/eval.js --no-save       # do not store the results in cv_eval
  *
  * Uses Gemini quota: two requests per listing.
  */
@@ -84,6 +86,11 @@ async function main() {
   if (wrong.length) {
     console.log('\n── Wrong ──');
     for (const r of wrong) console.log(`you ${r.human ? 'blue' : 'not'} · new ${r.iconic_blue ? 'blue' : 'not'} ${Math.round(r.confidence * 100)}%${graphics(r) ? ' · blue graphics' : ''} · ${r.title.slice(0, 60)}\n   ${r.reason}`);
+  }
+
+  if (!process.argv.includes('--no-save') && rows.length) {
+    const { saved } = await workerApi('/api/cv/eval', { method: 'POST', body: { results: rows } });
+    console.log(`\n[Eval] ${saved} result(s) stored for the Review page`);
   }
 
   const out = arg('--out');

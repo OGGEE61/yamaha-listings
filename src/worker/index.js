@@ -674,6 +674,64 @@ export default {
       }
 
       // ──────────────────────────────────────────────
+      // API: /api/cv/eval (src/ai/eval.js: store what the current check says about each reviewed listing)
+      // ──────────────────────────────────────────────
+      if (pathname === '/api/cv/eval' && request.method === 'POST') {
+        if (!isAuthorized(request, env)) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          });
+        }
+        const { results = [] } = await request.json();
+        const now = new Date().toISOString();
+        const stmt = env.DB.prepare(`
+          INSERT INTO cv_eval (listing_id, verdict, confidence, model, reason, votes, photo, evaluated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(listing_id) DO UPDATE SET verdict = excluded.verdict, confidence = excluded.confidence,
+            model = excluded.model, reason = excluded.reason, votes = excluded.votes, photo = excluded.photo,
+            evaluated_at = excluded.evaluated_at
+        `);
+        const statements = results.filter(r => r.id).map(r => stmt.bind(
+          r.id, r.iconic_blue ? 1 : 0, typeof r.confidence === 'number' ? r.confidence : null, r.model || null,
+          r.reason || null, r.votes ? JSON.stringify(r.votes) : null, r.photo || null, r.evaluated_at || now
+        ));
+        for (let i = 0; i < statements.length; i += 50) await env.DB.batch(statements.slice(i, i + 50));
+        return new Response(JSON.stringify({ saved: statements.length }), {
+          headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+
+      // ──────────────────────────────────────────────
+      // API: /api/cv/questions (Review "In question": listings where an AI verdict differs from yours)
+      // The old verdict is the one your first review was made against; the new one is the latest evaluation.
+      // ──────────────────────────────────────────────
+      if (pathname === '/api/cv/questions' && request.method === 'GET') {
+        const { results } = await env.DB.prepare(`
+          SELECT * FROM (
+            SELECT c.listing_id AS id, c.human_verdict, c.tag, c.labeled_at,
+                   (SELECT COUNT(*) FROM cv_labels n WHERE n.listing_id = c.listing_id) AS reviews,
+                   f.model_verdict AS old_verdict, f.model_confidence AS old_confidence, f.model AS old_model,
+                   e.verdict AS new_verdict, e.confidence AS new_confidence, e.model AS new_model,
+                   e.reason AS new_reason, e.votes AS new_votes, e.photo AS new_photo, e.evaluated_at,
+                   l.title, l.url, l.image, l.images, l.iconic_blue_photo, l.iconic_blue_reason AS old_reason,
+                   l.is_active, l.model AS bike, l.year,
+                   (SELECT COUNT(*) FROM cv_photos p WHERE p.listing_id = c.listing_id) AS archived
+            FROM cv_labels c
+            JOIN listings l ON l.id = c.listing_id
+            JOIN cv_labels f ON f.id = (SELECT MIN(id) FROM cv_labels f2 WHERE f2.listing_id = c.listing_id)
+            LEFT JOIN cv_eval e ON e.listing_id = c.listing_id
+            WHERE c.id = (SELECT MAX(id) FROM cv_labels c2 WHERE c2.listing_id = c.listing_id)
+          )
+          WHERE (old_verdict IS NOT NULL AND old_verdict != human_verdict)
+             OR (new_verdict IS NOT NULL AND new_verdict != human_verdict)
+          ORDER BY reviews ASC, labeled_at ASC
+        `).all();
+        return new Response(JSON.stringify({ questions: results || [] }), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders }
+        });
+      }
+
+      // ──────────────────────────────────────────────
       // API: /api/cv/stats (Review page: which AI models checked the photos, and how often you agreed)
       // ──────────────────────────────────────────────
       if (pathname === '/api/cv/stats' && request.method === 'GET') {
@@ -1124,7 +1182,15 @@ export default {
       // STATIC ASSETS: Serve HTML, CSS, client JS from public/
       // ──────────────────────────────────────────────
       if (env.ASSETS) {
-        return await env.ASSETS.fetch(request);
+        const asset = await env.ASSETS.fetch(request);
+        // Pages must be revalidated, or a browser keeps showing yesterday's page after a deploy
+        // (scripts and styles are versioned with ?v=, so they can stay cached)
+        if ((asset.headers.get('content-type') || '').startsWith('text/html')) {
+          const fresh = new Response(asset.body, asset);
+          fresh.headers.set('Cache-Control', 'no-cache');
+          return fresh;
+        }
+        return asset;
       }
 
       return new Response('Yamaha Listings Worker is running without static assets binding.', {
