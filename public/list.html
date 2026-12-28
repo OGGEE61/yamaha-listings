@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="css/tokens.css?v=12" />
   <link rel="stylesheet" href="css/base.css?v=10" />
   <link rel="stylesheet" href="css/components.css?v=12" />
-  <link rel="stylesheet" href="css/table.css?v=13" />
+  <link rel="stylesheet" href="css/table.css?v=14" />
   <link rel="stylesheet" href="css/modals.css?v=12" />
   <link rel="stylesheet" href="css/layout.css?v=9" />
 </head>
@@ -327,9 +327,11 @@
               ${item.watched && item.watch_note ? `<div class="table-note">“${escHtml(item.watch_note)}”</div>` : ''}
             </td>
             <td class="col-price">
-              <div class="table-price">${item.price ? formatPrice(item.price) : '—'}</div>
-              ${priceDropBadge(item)}
-              ${fairPriceChip(item)}
+              <div class="table-price-stack">
+                <div class="table-price">${item.price ? formatPrice(item.price) : '—'}</div>
+                ${priceDropBadge(item)}
+                ${fairPriceChip(item)}
+              </div>
             </td>
             <td class="col-place">
               <div class="table-place">${escHtml(item.location || '—')}</div>

@@ -54,7 +54,7 @@
 }
 
 .listings-table .col-photo   { width: 88px; }
-.listings-table .col-price   { width: 140px; }
+.listings-table .col-price   { width: 160px; }
 .listings-table .col-place   { width: 150px; }
 .listings-table .col-blue    { width: 120px; }
 .listings-table .col-actions { width: 150px; }
@@ -82,14 +82,26 @@
   overflow-wrap: anywhere;
 }
 
-.col-price .price-drop,
-.col-price .chip {
-  margin-top: 4px;
-  display: inline-flex;
+/* Price, then the drop and fair-price badges under it: same height, same type, never wider than the column */
+.table-price-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
-.col-price .chip {
-  display: table;
+.table-price-stack .price-drop,
+.table-price-stack .chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .listings-table tr:hover td {
