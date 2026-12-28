@@ -11,8 +11,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/tokens.css?v=12" />
   <link rel="stylesheet" href="css/base.css?v=10" />
-  <link rel="stylesheet" href="css/components.css?v=12" />
-  <link rel="stylesheet" href="css/table.css?v=14" />
+  <link rel="stylesheet" href="css/components.css?v=13" />
+  <link rel="stylesheet" href="css/table.css?v=15" />
   <link rel="stylesheet" href="css/modals.css?v=12" />
   <link rel="stylesheet" href="css/layout.css?v=9" />
 </head>
@@ -153,6 +153,7 @@
             <option value="price_desc">Sort: Price, high to low</option>
             <option value="cc_desc">Sort: Engine size</option>
             <option value="price_drop">Sort: Biggest price drop</option>
+            <option value="gone_fastest">Sort: Gone fastest</option>
             <option value="oldest">Sort: Oldest first</option>
             </select>
             </div>
@@ -193,10 +194,10 @@
     <span>· Live data, filtered on the server</span>
   </footer>
 
-  <script src="ui.js?v=6"></script>
+  <script src="ui.js?v=7"></script>
   <script src="admin.js?v=1"></script>
   <script src="cv-heatmap.js?v=5"></script>
-  <script src="listing-modal.js?v=3"></script>
+  <script src="listing-modal.js?v=4"></script>
   <script>
     const PAGE_SIZE = 50;
     let currentPage = 0;
@@ -291,8 +292,11 @@
             ? window.cvHeatmapEngine.getInactiveAging(item.last_seen || item.first_seen)
             : { grayscale: 80, opacity: 0.55 };
           if (!document.getElementById('filterGone').checked) rowStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
-          const onMarket = daysOnMarket(item);
-          goneBadge = `<span class="status-badge inactive" title="Last listed ${formatLocalDate(item.last_seen || item.first_seen)}">Gone ${timeAgo(item.last_seen || item.first_seen)}${onMarket != null ? ` · was for sale ${onMarket} d` : ''}</span>`;
+          const onMarket = timeOnMarket(item);
+          const title = `Last listed ${formatLocalDate(item.last_seen || item.first_seen)}`;
+          goneBadge = onMarket?.fast
+            ? `<span class="status-badge inactive is-fast" title="${title}">${goneAfterText(onMarket)}</span>`
+            : `<span class="status-badge inactive" title="${title}">Gone ${timeAgo(item.last_seen || item.first_seen)}${onMarket ? ` · was for sale ${onMarket.label}` : ''}</span>`;
         }
 
         // Model · engine · year under the title

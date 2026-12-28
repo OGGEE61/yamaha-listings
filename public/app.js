@@ -510,8 +510,11 @@ function renderListings(listings) {
         : { grayscale: 85, opacity: 0.52, days: 30, label: 'long ago' };
       // In the "Recently gone" view every card is gone, so fading them all would only make the page dull
       if (!document.getElementById('filterGone')?.checked) cardStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
-      const onMarket = daysOnMarket(l);
-      inactiveBadge = `<span class="listing-inactive-badge" title="Last listed ${formatLocalDate(l.last_seen || l.first_seen)}${l.price ? `, last asking price ${formatPrice(l.price)}` : ''}">Gone ${timeAgo(l.last_seen || l.first_seen)}${onMarket != null ? ` · was for sale ${onMarket} d` : ''}</span>`;
+      const onMarket = timeOnMarket(l);
+      const title = `Last listed ${formatLocalDate(l.last_seen || l.first_seen)}${l.price ? `, last asking price ${formatPrice(l.price)}` : ''}`;
+      inactiveBadge = onMarket?.fast
+        ? `<span class="listing-inactive-badge is-fast" title="${title}">${goneAfterText(onMarket)}</span>`
+        : `<span class="listing-inactive-badge" title="${title}">Gone ${timeAgo(l.last_seen || l.first_seen)}${onMarket ? ` · was for sale ${onMarket.label}` : ''}</span>`;
     }
 
     // Colour-check result: one badge pinned to the photo (parts live in its tooltip)

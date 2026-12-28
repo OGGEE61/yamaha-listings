@@ -64,6 +64,18 @@ test('confirmGone checks the longest-unconfirmed listings first and reports live
   assert.equal(liveness.size, 2);
 });
 
+test('confirmGone checks listings first seen in the last 3 days before everything else', () => {
+  liveness.clear();
+  const now = Date.now();
+  const iso = (msAgo) => new Date(now - msAgo).toISOString();
+  liveness.set('u-fresh', false).set('u-stale', false);
+  const missing = [
+    { url: 'u-stale', first_seen: iso(90 * 864e5), last_seen: iso(30 * 864e5) },
+    { url: 'u-fresh', first_seen: iso(5 * 3600e3), last_seen: iso(1 * 3600e3) }, // listed 5 h ago, just vanished
+  ];
+  assert.deepEqual(confirmGone(missing, 1).gone, ['u-fresh']);
+});
+
 test('Discord: a watched listing that got cheaper is posted with old → new price', async () => {
   const { announceCheaperWatched } = require('../src/scraper/discord');
   const listings = [{ id: 'a1', title: 'Yamaha Tenere 700', url: 'https://www.olx.pl/a1', price: 30500, location: 'Kraków', year: 2021, model: 'Tenere 700' }];

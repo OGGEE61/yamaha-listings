@@ -5,6 +5,8 @@
   "preview_urls": false,
   "compatibility_date": "2024-09-23",
   "compatibility_flags": ["nodejs_compat"],
+  // Starts the scraper on GitHub every 30 minutes (see scheduled() in src/worker/index.js)
+  "triggers": { "crons": ["*/30 * * * *"] },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

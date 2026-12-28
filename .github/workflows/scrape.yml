@@ -2,8 +2,10 @@ name: Scrape Yamaha Listings
 
 on:
   schedule:
-    - cron: '0 * * * *'  # every hour, on the hour (GitHub may start a run a few minutes late)
-  workflow_dispatch:       # manual trigger from GitHub UI
+    # Fallback only: GitHub delays scheduled runs a lot (in practice one every ~6 h, worst at the top of the
+    # hour). The Cloudflare Worker cron starts this workflow every 30 min via workflow_dispatch.
+    - cron: '23 * * * *'
+  workflow_dispatch:       # started by the Worker cron every 30 min, or by hand from the GitHub UI
 
 # Never run two scrapes at once (a run takes ~15-25 min; a queued one waits for the running one)
 concurrency:

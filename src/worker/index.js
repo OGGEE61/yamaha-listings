@@ -184,6 +184,9 @@ function logGuardError(error) {
 const WATCH_FIELDS = `EXISTS (SELECT 1 FROM watchlist w WHERE w.listing_id = listings.id) AS watched,
   (SELECT w.note FROM watchlist w WHERE w.listing_id = listings.id) AS watch_note`;
 
+// GitHub repository whose "scrape.yml" workflow the cron starts
+const SCRAPER_REPO = 'OGGEE61/yamaha-listings';
+
 // Image proxy only fetches from the marketplaces we scrape (prevents use as an open proxy)
 const ALLOWED_IMAGE_HOSTS = ['olxcdn.com', 'olx.pl', 'autoplac.pl'];
 
@@ -362,6 +365,8 @@ export default {
           cc_desc:     'cc DESC, year IS NULL, year DESC, first_seen DESC',
           year_desc:   'year IS NULL, year DESC, cc DESC, first_seen DESC',
           price_drop:  'COALESCE(peak_price - price, 0) DESC, first_seen DESC',
+          // Shortest time between first and last sighting: with "Recently gone", the bikes that sold fastest
+          gone_fastest: '(julianday(last_seen) - julianday(first_seen)) ASC, last_seen DESC',
         };
         const sortSql = goneOnly && (sort === 'recommended' || !SORTS[sort]) ? 'last_seen DESC' : (SORTS[sort] || SORTS.recommended);
         const orderBy = `is_active DESC, COALESCE(is_parts, 0) ASC, ${sortSql}`;
@@ -1204,5 +1209,28 @@ export default {
         headers: { 'Content-Type': 'application/json', ...corsHeaders }
       });
     }
-  }
+  },
+
+  // Cron (wrangler.jsonc, every 30 min): start the scraper on GitHub. GitHub's own schedule drifts to one run
+  // every ~6 h, so a bike sold within hours was never seen leaving; a manual ("workflow_dispatch") start runs
+  // straight away. Needs GITHUB_DISPATCH_TOKEN (fine-grained token: this repository, Actions read and write);
+  // without it nothing happens and GitHub's schedule stays the only trigger.
+  async scheduled(event, env, ctx) {
+    if (!env.GITHUB_DISPATCH_TOKEN) {
+      console.log('[Cron] GITHUB_DISPATCH_TOKEN is not set; scrape not started');
+      return;
+    }
+    const res = await fetch(`https://api.github.com/repos/${SCRAPER_REPO}/actions/workflows/scrape.yml/dispatches`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.GITHUB_DISPATCH_TOKEN}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'yamaha-listings-cron',
+      },
+      body: JSON.stringify({ ref: 'main' }),
+    });
+    // 204 = started. A run already in progress makes this one wait (the workflow's concurrency group).
+    if (res.status !== 204) console.error(`[Cron] GitHub refused to start the scrape: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  },
 };

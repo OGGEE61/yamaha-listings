@@ -982,3 +982,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Gone within two days of being listed ("zeszło na pniu") */
+.listing-inactive-badge.is-fast {
+  border-color: var(--green-500);
+  background: var(--green-500);
+  color: var(--white);
+}

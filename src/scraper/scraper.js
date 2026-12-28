@@ -618,12 +618,16 @@ async function fetchRejected() {
 
 // A listing that is missing from a run is NOT necessarily gone (it may just have slid to a later
 // search page). Only deactivate when the live page itself confirms the offer was removed.
-// Oldest-confirmed first: a listing confirmed live gets last_seen bumped by the sync, so it moves to the back
-// of the queue and every missing listing gets its turn.
+// Listings first seen in the last 3 days go first, every run: a bike that sells within hours ("zeszło na pniu")
+// is marked gone on the next run, so its time on the market is accurate. The rest go oldest-confirmed first: a
+// listing confirmed live gets last_seen bumped by the sync, so it moves to the back and every one gets its turn.
+const YOUNG_LISTING_MS = 3 * 24 * 3600 * 1000;
 function confirmGone(missing, cap = 40) {
   const gone = [];
   const live = [];
-  const queue = [...missing].sort((a, b) => String(a.last_seen || '').localeCompare(String(b.last_seen || '')));
+  const young = (l) => (l.first_seen && Date.now() - Date.parse(l.first_seen) < YOUNG_LISTING_MS ? 1 : 0);
+  const queue = [...missing].sort((a, b) =>
+    young(b) - young(a) || String(a.last_seen || '').localeCompare(String(b.last_seen || '')));
   let checked = 0;
   for (const { url } of queue.slice(0, cap)) {
     if (pastBudget(LIVENESS_BUDGET)) { console.log('[Scraper] Time budget reached; remaining liveness checks wait for the next run'); break; }

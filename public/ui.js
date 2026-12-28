@@ -130,10 +130,18 @@ function setText(id, val) {
   if (el) el.textContent = val;
 }
 
-// Whole days between first and last time we saw the listing (null without both dates)
-function daysOnMarket(l) {
+// How long the listing was up, from the first to the last time we saw it: "9 h" under two days, else
+// "12 days". fast = gone within two days ("zeszło na pniu"). null without both dates.
+function timeOnMarket(l) {
   if (!l.first_seen || !l.last_seen) return null;
-  return Math.max(0, Math.round((new Date(l.last_seen) - new Date(l.first_seen)) / 864e5));
+  const hours = Math.max(0, (new Date(l.last_seen) - new Date(l.first_seen)) / 36e5);
+  // Seen in a single scrape: we only know it was gone by the next one, not how many hours it lasted.
+  const once = hours < 0.1;
+  return { label: hours < 48 ? `${Math.max(1, Math.round(hours))} h` : `${Math.round(hours / 24)} days`, fast: hours < 48, once };
+}
+
+function goneAfterText(t) {
+  return t.once ? 'Gone by the next check' : `Gone after ${t.label}`;
 }
 
 // "↓ 4,000 PLN (−11%)" when the asking price is below the highest price we recorded
