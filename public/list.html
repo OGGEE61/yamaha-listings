@@ -191,13 +191,13 @@
 
   <footer class="footer">
     <span id="lastUpdated">Table view</span>
-    <span>· Live data, filtered on the server</span>
+    <span>· Checked every 30 min</span>
   </footer>
 
-  <script src="ui.js?v=7"></script>
+  <script src="ui.js?v=8"></script>
   <script src="admin.js?v=1"></script>
   <script src="cv-heatmap.js?v=5"></script>
-  <script src="listing-modal.js?v=4"></script>
+  <script src="listing-modal.js?v=5"></script>
   <script>
     const PAGE_SIZE = 50;
     let currentPage = 0;
@@ -256,6 +256,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
+        showLastScraped(data.updatedAt);
         currentTableItems = data.listings || [];
         const total = data.total || 0;
 
@@ -293,7 +294,7 @@
             : { grayscale: 80, opacity: 0.55 };
           if (!document.getElementById('filterGone').checked) rowStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
           const onMarket = timeOnMarket(item);
-          const title = `Last listed ${formatLocalDate(item.last_seen || item.first_seen)}`;
+          const title = `Last seen listed ${formatLocalDateTime(item.last_seen || item.first_seen)}`;
           goneBadge = onMarket?.fast
             ? `<span class="status-badge inactive is-fast" title="${title}">${goneAfterText(onMarket)}</span>`
             : `<span class="status-badge inactive" title="${title}">Gone ${timeAgo(item.last_seen || item.first_seen)}${onMarket ? ` · was for sale ${onMarket.label}` : ''}</span>`;
@@ -317,7 +318,7 @@
         }
         const tag = item.iconic_blue_tag ? `<span class="hitl-tag-chip" title="Review tag: ${escHtml(item.iconic_blue_tag)}">${escHtml(item.iconic_blue_tag)}</span>` : '';
 
-        const added = [item.source && item.source !== 'OLX.pl' ? escHtml(item.source) : null, item.first_seen ? `added ${formatLocalDate(item.first_seen)}` : null].filter(Boolean).join(' · ');
+        const added = [item.source && item.source !== 'OLX.pl' ? escHtml(item.source) : null, item.first_seen ? `<span title="First seen by our scanner: ${formatLocalDateTime(item.first_seen)}">added ${formatSeen(item.first_seen)}</span>` : null].filter(Boolean).join(' · ');
 
         return `
           <tr id="row-${escHtml(item.id)}" style="${rowStyle}">

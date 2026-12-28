@@ -87,7 +87,7 @@ async function loadListings(page = 0) {
 
     // Update status & timestamps
     if (data.updatedAt) {
-      setText('lastUpdated', `Last scraped ${timeAgo(data.updatedAt)}`);
+      showLastScraped(data.updatedAt);
       const statusPill = document.getElementById('scrapeStatus');
       if (statusPill) {
         statusPill.innerHTML = `<span class="status-dot idle"></span><span class="status-label">Up to date</span>`;
@@ -484,11 +484,11 @@ function renderListings(listings) {
       </span>` : '';
 
     const dateChip = l.first_seen ? `
-      <span class="listing-chip" title="First seen: ${formatLocalDate(l.first_seen)} (${timeAgo(l.first_seen)})">
+      <span class="listing-chip" title="First seen by our scanner: ${formatLocalDateTime(l.first_seen)} (${timeAgo(l.first_seen)})">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
         </svg>
-        ${formatLocalDate(l.first_seen)}
+        ${formatSeen(l.first_seen)}
       </span>` : '';
 
     // Freshness: when we last confirmed this listing on the marketplace
@@ -496,7 +496,7 @@ function renderListings(listings) {
     if (l.is_active !== 0 && l.last_seen) {
       const hours = (Date.now() - new Date(l.last_seen).getTime()) / 36e5;
       const tone = hours <= 6 ? 'fresh' : hours <= 24 ? 'aging' : 'stale';
-      freshChip = `<span class="listing-chip listing-fresh is-${tone}" title="Last confirmed on the marketplace: ${formatLocalDate(l.last_seen)} (${timeAgo(l.last_seen)})"><i></i>Checked ${timeAgo(l.last_seen)}</span>`;
+      freshChip = `<span class="listing-chip listing-fresh is-${tone}" title="Last confirmed on the marketplace: ${formatLocalDateTime(l.last_seen)} (${timeAgo(l.last_seen)})"><i></i>Checked ${timeAgo(l.last_seen)}</span>`;
     }
 
     // Inactive aging calculation
@@ -511,7 +511,7 @@ function renderListings(listings) {
       // In the "Recently gone" view every card is gone, so fading them all would only make the page dull
       if (!document.getElementById('filterGone')?.checked) cardStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
       const onMarket = timeOnMarket(l);
-      const title = `Last listed ${formatLocalDate(l.last_seen || l.first_seen)}${l.price ? `, last asking price ${formatPrice(l.price)}` : ''}`;
+      const title = `Last seen listed ${formatLocalDateTime(l.last_seen || l.first_seen)}${l.price ? `, last asking price ${formatPrice(l.price)}` : ''}`;
       inactiveBadge = onMarket?.fast
         ? `<span class="listing-inactive-badge is-fast" title="${title}">${goneAfterText(onMarket)}</span>`
         : `<span class="listing-inactive-badge" title="${title}">Gone ${timeAgo(l.last_seen || l.first_seen)}${onMarket ? ` · was for sale ${onMarket.label}` : ''}</span>`;

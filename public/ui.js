@@ -98,6 +98,34 @@ function formatLocalDate(iso) {
   return d.toLocaleDateString('en-GB');
 }
 
+function formatLocalDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+// Short "when we first saw it": the hour matters now that we check every 30 min.
+function formatSeen(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d.getTime())) return '—';
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  if (days === 0) return `today ${time}`;
+  if (days === 1) return `yesterday ${time}`;
+  return formatLocalDate(iso);
+}
+
+// Footer "Last scraped …" line; re-rendered every minute so an open tab doesn't show a stale "5 min ago".
+let lastScrapedAt = null;
+function showLastScraped(iso) {
+  if (!iso) return;
+  const render = () => setText('lastUpdated', `Last scraped ${timeAgo(lastScrapedAt)} (${formatSeen(lastScrapedAt)})`);
+  if (!lastScrapedAt) setInterval(render, 60_000);
+  lastScrapedAt = iso;
+  render();
+}
+
 function timeAgo(iso) {
   if (!iso) return 'unknown';
   const d = new Date(iso);
