@@ -187,6 +187,47 @@ const WATCH_FIELDS = `EXISTS (SELECT 1 FROM watchlist w WHERE w.listing_id = lis
 // Image proxy only fetches from the marketplaces we scrape (prevents use as an open proxy)
 const ALLOWED_IMAGE_HOSTS = ['olxcdn.com', 'olx.pl', 'autoplac.pl'];
 
+// ── Colour check photo archive (cv_photos) ──
+// OLX deletes photos; a copy of what you reviewed keeps the set of reviewed examples usable.
+const ARCHIVE_PHOTOS = 3;
+const ARCHIVE_MAX_BYTES = 1_500_000; // D1 rows hold at most 2 MB
+
+function photoList(row) {
+  let gallery = [];
+  try { gallery = JSON.parse(row.images || '[]'); } catch (_) {}
+  return [...new Set([row.iconic_blue_photo, row.image, ...gallery].filter(Boolean))].slice(0, ARCHIVE_PHOTOS);
+}
+
+// 640×480 is plenty to judge a colour and keeps each copy around 50-100 kB
+function archiveSize(src) {
+  return src.includes('olxcdn.com') ? src.replace(':443', '').replace(/;s=[^/]*$/, '') + ';s=640x480' : src;
+}
+
+// Stores the listing's photos unless they are already archived. Returns how many were stored.
+async function archivePhotos(env, row) {
+  const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM cv_photos WHERE listing_id = ?').bind(row.id).first();
+  if (have?.n) return 0;
+  const now = new Date().toISOString();
+  const writes = [];
+  for (const src of photoList(row)) {
+    const idx = writes.length; // numbered 0, 1, 2… without gaps, even when a photo is already gone
+    try {
+      const res = await fetch(archiveSize(src), { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36' } });
+      const mime = (res.headers.get('content-type') || '').split(';')[0];
+      if (!res.ok || !mime.startsWith('image/')) continue;
+      const data = await res.arrayBuffer();
+      if (data.byteLength > ARCHIVE_MAX_BYTES) continue;
+      writes.push(env.DB.prepare(
+        'INSERT OR IGNORE INTO cv_photos (listing_id, idx, source_url, mime, data, archived_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).bind(row.id, idx, src, mime, data, now));
+    } catch (_) { /* a dead photo is skipped, the others are still kept */ }
+  }
+  if (writes.length) await env.DB.batch(writes);
+  return writes.length;
+}
+
+const PHOTO_ROW = 'SELECT id, image, images, iconic_blue_photo FROM listings WHERE id = ?';
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -552,7 +593,8 @@ export default {
         const stmt = env.DB.prepare(`
           UPDATE listings SET
             iconic_blue = ?, iconic_blue_parts = ?, iconic_blue_image = ?, iconic_blue_checked_at = ?,
-            iconic_blue_confidence = ?, iconic_blue_reason = ?, iconic_blue_model = ?, iconic_blue_photo = ?
+            iconic_blue_confidence = ?, iconic_blue_reason = ?, iconic_blue_model = ?, iconic_blue_photo = ?,
+            iconic_blue_votes = ?
           WHERE id = ? AND COALESCE(iconic_blue_verified, 0) = 0
         `);
         const statements = results.map(r => stmt.bind(
@@ -564,6 +606,7 @@ export default {
           r.reason || null,
           r.model || null,
           r.photo || null,
+          r.votes ? JSON.stringify(r.votes) : null,
           r.id
         ));
         for (let i = 0; i < statements.length; i += 50) {
@@ -571,6 +614,104 @@ export default {
         }
         return new Response(JSON.stringify({ success: true, updated: statements.length }), {
           headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+
+      // ──────────────────────────────────────────────
+      // API: /api/cv/archive (backfill: copy the photos of reviewed listings; skips ones already archived)
+      // ──────────────────────────────────────────────
+      if (pathname === '/api/cv/archive' && request.method === 'POST') {
+        if (!isAuthorized(request, env)) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          });
+        }
+        const { ids = [] } = await request.json();
+        // A Worker may make 50 outgoing requests; 3 photos each keeps 10 listings well inside that
+        let archived = 0;
+        for (const id of ids.slice(0, 10)) {
+          const row = await env.DB.prepare(PHOTO_ROW).bind(id).first();
+          if (row) archived += await archivePhotos(env, row);
+        }
+        return new Response(JSON.stringify({ archived }), {
+          headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+
+      // ──────────────────────────────────────────────
+      // API: /api/cv/photo/:listingId/:idx (an archived photo)
+      // ──────────────────────────────────────────────
+      const photoMatch = pathname.match(/^\/api\/cv\/photo\/(.+)\/(\d+)$/);
+      if (photoMatch && request.method === 'GET') {
+        const row = await env.DB.prepare('SELECT mime, data FROM cv_photos WHERE listing_id = ? AND idx = ?')
+          .bind(decodeURIComponent(photoMatch[1]), Number(photoMatch[2])).first();
+        if (!row) return new Response('Not archived', { status: 404, headers: corsHeaders });
+        return new Response(new Uint8Array(row.data), {
+          headers: { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=604800', ...corsHeaders },
+        });
+      }
+
+      // ──────────────────────────────────────────────
+      // API: /api/cv/labels (evaluation: your latest verdict per listing, with its photos)
+      // ──────────────────────────────────────────────
+      if (pathname === '/api/cv/labels' && request.method === 'GET') {
+        if (!isAuthorized(request, env)) {
+          return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders }
+          });
+        }
+        const { results } = await env.DB.prepare(`
+          SELECT c.listing_id AS id, c.human_verdict, c.model_verdict, c.model_confidence, c.model, c.tag,
+                 l.title, l.image, l.images, l.iconic_blue_photo,
+                 (SELECT COUNT(*) FROM cv_photos p WHERE p.listing_id = c.listing_id) AS archived
+          FROM cv_labels c JOIN listings l ON l.id = c.listing_id
+          WHERE c.id = (SELECT MAX(id) FROM cv_labels c2 WHERE c2.listing_id = c.listing_id)
+          ORDER BY c.labeled_at
+        `).all();
+        return new Response(JSON.stringify({ labels: results || [] }), {
+          headers: { 'Content-Type': 'application/json', ...corsHeaders }
+        });
+      }
+
+      // ──────────────────────────────────────────────
+      // API: /api/cv/stats (Review page: which AI models checked the photos, and how often you agreed)
+      // ──────────────────────────────────────────────
+      if (pathname === '/api/cv/stats' && request.method === 'GET') {
+        const [checkedRes, labelRes] = await Promise.all([
+          env.DB.prepare(`SELECT iconic_blue_model AS model, iconic_blue_votes AS votes, is_active,
+                                 COALESCE(iconic_blue_verified, 0) AS verified
+                          FROM listings WHERE iconic_blue_checked_at IS NOT NULL`).all(),
+          env.DB.prepare(`SELECT model, model_verdict, model_votes, human_verdict FROM cv_labels c
+                          WHERE c.id = (SELECT MAX(id) FROM cv_labels c2 WHERE c2.listing_id = c.listing_id)
+                            AND model_verdict IS NOT NULL`).all(),
+        ]);
+        const parseVotes = (json) => { try { return JSON.parse(json || 'null')?.votes || null; } catch (_) { return null; } };
+        const stats = new Map();
+        const entry = (model) => {
+          if (!stats.has(model)) stats.set(model, { model, checked: 0, active: 0, reviewed: 0, agreed: 0 });
+          return stats.get(model);
+        };
+        for (const r of checkedRes.results || []) {
+          // A v3 verdict names every model that voted ("a + b"); older ones a single model or 'hsv-gate'
+          const models = parseVotes(r.votes)?.map(v => v.model) || [r.model || 'unknown'];
+          for (const m of new Set(models)) {
+            const e = entry(m);
+            e.checked++;
+            if (r.is_active === 1) e.active++;
+          }
+        }
+        for (const r of labelRes.results || []) {
+          const votes = parseVotes(r.model_votes);
+          const answers = votes ? votes.map(v => [v.model, v.blue ? 1 : 0]) : [[r.model || 'unknown', r.model_verdict]];
+          for (const [m, verdict] of answers) {
+            const e = entry(m);
+            e.reviewed++;
+            if (verdict === r.human_verdict) e.agreed++;
+          }
+        }
+        const models = [...stats.values()].sort((a, b) => b.checked - a.checked);
+        return new Response(JSON.stringify({ models }), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=60', ...corsHeaders },
         });
       }
 
@@ -629,7 +770,7 @@ export default {
         }
 
         const prev = await env.DB.prepare(
-          'SELECT image, iconic_blue, iconic_blue_confidence, iconic_blue_model, iconic_blue_checked_at FROM listings WHERE id = ?'
+          'SELECT id, image, images, iconic_blue_photo, iconic_blue, iconic_blue_confidence, iconic_blue_model, iconic_blue_checked_at, iconic_blue_votes FROM listings WHERE id = ?'
         ).bind(id).first();
 
         const writes = [
@@ -644,15 +785,17 @@ export default {
         // Log what the model said next to the human verdict (only when the model actually produced one).
         if (prev) {
           writes.push(env.DB.prepare(`
-            INSERT INTO cv_labels (listing_id, image_url, model_verdict, model_confidence, model, human_verdict, tag, labeled_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO cv_labels (listing_id, image_url, model_verdict, model_confidence, model, human_verdict, tag, labeled_at, model_votes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           `).bind(
             id, prev.image, prev.iconic_blue_checked_at ? prev.iconic_blue : null,
             prev.iconic_blue_confidence ?? null, prev.iconic_blue_model || null,
-            isBlue ? 1 : 0, tag || null, new Date().toISOString()
+            isBlue ? 1 : 0, tag || null, new Date().toISOString(), prev.iconic_blue_votes || null
           ));
         }
         await env.DB.batch(writes);
+        // Keep a copy of the photos you just judged (after the response; a failure only skips the copy)
+        if (prev) ctx.waitUntil(archivePhotos(env, prev).catch(() => {}));
 
         return new Response(JSON.stringify({ success: true, id, isBlue, tag }), {
           headers: { 'Content-Type': 'application/json', ...corsHeaders }

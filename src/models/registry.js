@@ -28,7 +28,7 @@ const MODELS = [
   {
     name: 'Tenere 700',
     category: 'Adventure', engine: '4T', cc: 700, knowledge: 'tenere_700',
-    match: /\b(tenere[\s-]*700|xtz[\s-]*700|xtz690|t7|t700)\b/,
+    match: /\b(tenere[\s-]*700|xtz?[\s-]*700|xtz[\s-]*690|t7|t700)\b/,
     notInTitle: /\bxt[\s-]?6/,
   },
   {

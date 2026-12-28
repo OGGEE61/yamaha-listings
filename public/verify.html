@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="css/tokens.css?v=12" />
   <link rel="stylesheet" href="css/base.css?v=10" />
   <link rel="stylesheet" href="css/components.css?v=12" />
-  <link rel="stylesheet" href="css/hitl.css?v=10" />
+  <link rel="stylesheet" href="css/hitl.css?v=11" />
   <link rel="stylesheet" href="css/modals.css?v=12" />
 </head>
 <body>
@@ -42,27 +42,31 @@
       <div>
         <h1 class="review-title">Colour check review</h1>
         <p class="review-summary">
-          <b id="kpiPending">—</b> to review · <b id="kpiVerified">—</b> checked by you
-          (<span id="kpiBlueCount">—</span> blue, <span id="kpiNonBlueCount">—</span> other colour) · <b id="kpiProgressPct">—%</b> done
+          <b id="kpiPending">—</b> to review · <b id="kpiVerified">—</b> reviewed by you · <b id="kpiProgressPct">—%</b> done
+          · listed bikes: <span id="kpiBlueCount">—</span> blue, <span id="kpiNonBlueCount">—</span> other colour
         </p>
         <div class="review-progress" aria-hidden="true"><span id="kpiProgressBar"></span></div>
       </div>
       <p class="review-keys">Keys: <span class="kbd-key">Y</span> blue · <span class="kbd-key">N</span> not blue · <span class="kbd-key">H</span> heatmap</p>
     </section>
 
+    <!-- Which AI models checked the photos, and how often you agreed with each -->
+    <details class="checked-by" id="checkedBy" hidden>
+      <summary>Checked by <span id="checkedBySummary"></span></summary>
+      <table class="checked-by-table">
+        <thead><tr><th>AI model</th><th>Listings checked</th><th>Still listed</th><th>Reviewed by you</th><th>Agreed with you</th></tr></thead>
+        <tbody id="checkedByBody"></tbody>
+      </table>
+      <p class="checked-by-note">Since the two-model check, every listing is judged by two different models; a listing counts for each of them.</p>
+    </details>
+
     <!-- Filter and View Mode Toolbar -->
     <div class="section-header" style="flex-wrap: wrap; gap: 14px; margin-bottom: 20px;">
-      <div class="toolbar-toggles verify-toggles">
-        <label class="toggle-container">
-          <input type="checkbox" id="showAll" onchange="renderCards()">
-          <span class="toggle-slider"></span>
-          <span class="toggle-label">Show already verified</span>
-        </label>
-        <label class="toggle-container">
-          <input type="checkbox" id="showConfident" onchange="renderCards()" checked>
-          <span class="toggle-slider"></span>
-          <span class="toggle-label">Also show confident AI results (≥ 85%)</span>
-        </label>
+      <div class="review-modes" role="tablist" aria-label="What to review">
+        <button class="cv-mode-btn active" data-mode="look" onclick="setReviewMode('look')" title="The two AI models disagree, or the verdict is unsure (below 85%)">Needs a look</button>
+        <button class="cv-mode-btn" data-mode="spot" onclick="setReviewMode('spot')" title="12 random bikes the AI is sure are NOT blue: checks how many blue bikes it misses (new sample every day)">Spot-check</button>
+        <button class="cv-mode-btn" data-mode="all" onclick="setReviewMode('all')" title="Everything you have not reviewed, least sure first">All unreviewed</button>
+        <button class="cv-mode-btn" data-mode="done" onclick="setReviewMode('done')" title="Listings you already reviewed">Reviewed</button>
       </div>
 
       <!-- Global Heatmap Default Mode -->
@@ -83,9 +87,43 @@
 
   <script src="ui.js?v=6"></script>
   <script src="admin.js?v=1"></script>
-  <script src="cv-heatmap.js"></script>
+  <script src="cv-heatmap.js?v=5"></script>
   <script>
     let listings = [];
+    let reviewMode = 'look';
+    const CONFIDENT = 0.85;
+
+    function setReviewMode(mode) {
+      reviewMode = mode;
+      document.querySelectorAll('.review-modes .cv-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+      renderCards();
+    }
+
+    const votesOf = (l) => { try { return JSON.parse(l.iconic_blue_votes || 'null')?.votes || []; } catch (_) { return []; } };
+    const modelsDisagree = (l) => { const v = votesOf(l); return v.length > 1 && v.some(x => x.blue !== v[0].blue); };
+    const shortModel = (m) => String(m || '').replace(/^gemini-/, '');
+
+    // Same sample all day, a new one tomorrow
+    function dailyRank(id) {
+      const key = new Date().toISOString().slice(0, 10) + id;
+      let h = 2166136261;
+      for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+      return h >>> 0;
+    }
+
+    async function loadCheckedBy() {
+      try {
+        const res = await fetch('/api/cv/stats');
+        if (!res.ok) return;
+        const { models } = await res.json();
+        if (!models?.length) return;
+        document.getElementById('checkedByBody').innerHTML = models.map(m => `<tr>
+          <td>${m.model === 'unknown' ? 'not recorded (older check)' : m.model === 'none' ? 'no photos left to check' : m.model === 'hsv-gate' ? 'pixel pre-check (no AI)' : `<code>${escHtml(m.model)}</code>`}</td><td>${m.checked}</td><td>${m.active}</td><td>${m.reviewed}</td>
+          <td>${m.reviewed ? `${m.agreed} (${Math.round((m.agreed / m.reviewed) * 100)}%)` : '—'}</td></tr>`).join('');
+        document.getElementById('checkedBySummary').textContent = '· ' + models.filter(m => m.model.startsWith('gemini')).map(m => `${m.model} (${m.checked})`).join(', ');
+        document.getElementById('checkedBy').hidden = false;
+      } catch (_) { /* the panel just stays hidden */ }
+    }
     let globalMode = 'photo'; // 'photo' | 'heatmap' | 'mask'
     let focusedIndex = 0;
 
@@ -245,20 +283,21 @@
     window.rejectListingFromVerify = rejectListingFromVerify;
 
     function renderCards() {
-      const showAll = document.getElementById('showAll').checked;
-      const showConfident = document.getElementById('showConfident').checked;
-      const CONFIDENT = 0.85;
       const conf = l => (typeof l.iconic_blue_confidence === 'number' ? l.iconic_blue_confidence : 0);
+      const checked = listings.filter(l => l.iconic_blue !== null && l.iconic_blue !== undefined);
+      const open = checked.filter(l => l.iconic_blue_verified !== 1);
+      const needsLook = (l) => modelsDisagree(l) || conf(l) < CONFIDENT;
+      const byConf = (a, b) => modelsDisagree(b) - modelsDisagree(a) || conf(a) - conf(b);
 
-      // Review queue: unverified listings the model is NOT sure about, least confident first.
-      // Legacy rows without a confidence score count as 0 (always need a look).
-      const filtered = listings.filter(l => {
-        if (l.iconic_blue === null || l.iconic_blue === undefined) return false;
-        if (l.iconic_blue_verified === 1) return showAll;
-        return showConfident || conf(l) < CONFIDENT;
-      }).sort((a, b) =>
-        (a.iconic_blue_verified === 1) - (b.iconic_blue_verified === 1) || conf(a) - conf(b)
-      );
+      let filtered;
+      if (reviewMode === 'look') filtered = open.filter(needsLook).sort(byConf);
+      else if (reviewMode === 'spot') filtered = open.filter(l => l.iconic_blue === 0 && !needsLook(l)).sort((a, b) => dailyRank(a.id) - dailyRank(b.id)).slice(0, 12);
+      else if (reviewMode === 'all') filtered = [...open].sort(byConf);
+      else filtered = checked.filter(l => l.iconic_blue_verified === 1);
+      document.querySelectorAll('.review-modes .cv-mode-btn').forEach(btn => {
+        const n = { look: open.filter(needsLook).length, all: open.length, done: checked.length - open.length }[btn.dataset.mode];
+        btn.dataset.count = n ?? '';
+      });
 
       document.getElementById('count-badge').textContent = filtered.length;
 
@@ -269,8 +308,8 @@
             <svg viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
             </svg>
-            <h3>All caught up!</h3>
-            <p>No pending listings for the selected filters.</p>
+            <h3>${reviewMode === 'done' ? 'Nothing reviewed yet' : 'All caught up!'}</h3>
+            <p>${reviewMode === 'look' ? 'The AI models agree and are sure about every listing. Try a spot-check.' : 'Nothing to show here.'}</p>
           </div>`;
         return;
       }
@@ -288,10 +327,10 @@
         let hitlBadge = '';
         if (l.iconic_blue_verified === 1) {
           hitlBadge = l.iconic_blue === 1
-            ? `<span class="hitl-status-badge verified">Ground Truth: Iconic Blue</span>`
-            : `<span class="hitl-status-badge verified" style="color:#94a3b8;border-color:#64748b;background:rgba(100,116,139,0.15)">Rejected: other colour</span>`;
+            ? `<span class="hitl-status-badge verified">You: blue</span>`
+            : `<span class="hitl-status-badge verified" style="color:#94a3b8;border-color:#64748b;background:rgba(100,116,139,0.15)">You: not blue</span>`;
         } else {
-          hitlBadge = `<span class="hitl-status-badge pending">Awaiting HITL</span>`;
+          hitlBadge = `<span class="hitl-status-badge pending">Not reviewed</span>`;
         }
 
         const confPct = typeof l.iconic_blue_confidence === 'number'
@@ -300,14 +339,19 @@
           ? `<span class="badge-cv-hitl verified" style="font-size:10px;">AI: Iconic Blue${confPct}</span>`
           : `<span class="badge-cv-hitl pending" style="font-size:10px;">AI: Not blue${confPct}</span>`;
         const reasonHtml = l.iconic_blue_reason
-          ? `<div style="font-size:11px;color:var(--text-secondary);line-height:1.4;">${String(l.iconic_blue_reason).replace(/</g, '&lt;')}</div>`
+          ? `<div class="verify-reason">${escHtml(l.iconic_blue_reason)}</div>`
           : '';
+        // Which models judged it and what each said
+        const votes = votesOf(l);
+        const votesHtml = votes.length
+          ? `<div class="verify-votes">${votes.map(v => `<span class="verify-vote ${v.blue ? 'is-blue' : ''}" title="${escHtml(v.model)}: ${v.blue ? 'blue' : 'not blue'}, its own confidence ${Math.round(v.confidence * 100)}%${v.consistent === false ? ' (its colour readings contradict its answer)' : ''}">${escHtml(shortModel(v.model))}: ${v.blue ? 'blue' : 'not blue'}${v.consistent === false ? ' ?' : ''}</span>`).join('')}${modelsDisagree(l) ? '<span class="verify-vote is-split">Models disagree</span>' : ''}</div>`
+          : `<div class="verify-votes"><span class="verify-vote" title="Checked by one model, before the two-model check">${escHtml(l.iconic_blue_model || 'unknown model')} (single model)</span></div>`;
         const shownImage = l.iconic_blue_photo || l.image || '';
 
         return `
           <div class="verify-card" id="card-${l.id}" data-id="${l.id}">
             <div class="verify-media-box">
-              <img src="${shownImage}" class="verify-img" crossOrigin="anonymous" onload="onCardImgLoaded('${l.id}')" onerror="handleCardImgError(this, '${shownImage}')">
+              <img src="${escHtml(shownImage)}" class="verify-img" crossOrigin="anonymous" data-id="${escHtml(l.id)}" onload="onCardImgLoaded('${escHtml(l.id)}')" onerror="handleCardImgError(this, '${escHtml(shownImage)}')">
               <canvas class="verify-canvas" id="canvas-${l.id}"></canvas>
 
               <div class="verify-media-tools">
@@ -319,8 +363,8 @@
 
             <div class="verify-body">
               <div class="verify-title-row">
-                <a href="${l.url}" target="_blank" rel="noopener" class="verify-title" title="${l.title}">
-                  ${l.title}
+                <a href="${escHtml(l.url)}" target="_blank" rel="noopener" class="verify-title" title="${escHtml(l.title)}">
+                  ${escHtml(l.title)}
                 </a>
               </div>
 
@@ -328,13 +372,14 @@
                 ${l.cc ? `<span class="listing-source" style="background:#e0f2fe;color:#0369a1;border-color:#bae6fd;">${l.cc} cc</span>` : ''}
                 ${modelPredictionBadge}
                 ${hitlBadge}
-                ${l.iconic_blue_tag ? `<span class="hitl-tag-chip" style="font-size:10px;">${l.iconic_blue_tag}</span>` : ''}
+                ${l.iconic_blue_tag ? `<span class="hitl-tag-chip" style="font-size:10px;">${escHtml(l.iconic_blue_tag)}</span>` : ''}
               </div>
 
               <div style="font-size:11px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;">
                 <span>CV parts:</span>
                 ${partsHtml}
               </div>
+              ${votesHtml}
               ${reasonHtml}
             </div>
 
@@ -374,6 +419,10 @@
         img.dataset.hasProxyFallback = 'true';
         img.crossOrigin = 'anonymous';
         img.src = '/api/proxy-image?url=' + encodeURIComponent(origUrl);
+      } else if (!img.dataset.hasArchiveFallback && img.dataset.id) {
+        // OLX deleted the photo: the copy kept when you reviewed it
+        img.dataset.hasArchiveFallback = 'true';
+        img.src = '/api/cv/photo/' + encodeURIComponent(img.dataset.id) + '/0';
       } else {
         img.removeAttribute('crossOrigin');
         img.src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260" viewBox="0 0 400 260"><rect width="100%" height="100%" fill="%230a1738"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="%2360a5fa" font-family="sans-serif" font-size="13">No photo preview</text></svg>';
@@ -428,7 +477,7 @@
       renderCards();
     });
 
-    document.addEventListener('DOMContentLoaded', loadData);
+    document.addEventListener('DOMContentLoaded', () => { loadData(); loadCheckedBy(); });
   </script>
 </body>
 </html>

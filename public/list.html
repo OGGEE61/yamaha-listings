@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="css/tokens.css?v=12" />
   <link rel="stylesheet" href="css/base.css?v=10" />
   <link rel="stylesheet" href="css/components.css?v=12" />
-  <link rel="stylesheet" href="css/table.css?v=12" />
+  <link rel="stylesheet" href="css/table.css?v=13" />
   <link rel="stylesheet" href="css/modals.css?v=12" />
   <link rel="stylesheet" href="css/layout.css?v=9" />
 </head>
@@ -165,20 +165,17 @@
         <table class="listings-table">
           <thead>
             <tr>
-              <th style="width: 65px;">Photo</th>
-              <th>Listing title</th>
-              <th style="width: 130px;">Model & Engine</th>
-              <th style="width: 105px;">Price</th>
-              <th style="width: 110px;">Location</th>
-              <th style="width: 90px;">Source & Date</th>
-              <th style="width: 85px;">Status</th>
-              <th style="width: 120px;">Iconic Blue</th>
-              <th style="width: 76px;">Actions</th>
+              <th class="col-photo">Photo</th>
+              <th class="col-listing">Listing</th>
+              <th class="col-price">Price</th>
+              <th class="col-place">Location</th>
+              <th class="col-blue">Iconic Blue</th>
+              <th class="col-actions"></th>
             </tr>
           </thead>
           <tbody id="tableBody">
             <tr>
-              <td colspan="9" style="text-align:center; padding: 40px;">
+              <td colspan="6" style="text-align:center; padding: 40px;">
                 <div class="loading-spinner"></div>
               </td>
             </tr>
@@ -199,7 +196,7 @@
   <script src="ui.js?v=6"></script>
   <script src="admin.js?v=1"></script>
   <script src="cv-heatmap.js?v=5"></script>
-  <script src="listing-modal.js?v=2"></script>
+  <script src="listing-modal.js?v=3"></script>
   <script>
     const PAGE_SIZE = 50;
     let currentPage = 0;
@@ -268,7 +265,7 @@
 
       } catch (err) {
         document.getElementById('tableBody').innerHTML = `
-          <tr><td colspan="9" style="text-align:center; padding: 30px; color:#ef4444;">
+          <tr><td colspan="6" style="text-align:center; padding: 30px; color:#ef4444;">
             Failed to load data: ${err.message}
           </td></tr>`;
       }
@@ -277,7 +274,7 @@
     function renderTable(items) {
       const tbody = document.getElementById('tableBody');
       if (!items || items.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding: 40px; color: var(--text-muted);">No listings match the selected criteria.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding: 40px; color: var(--text-muted);">No listings match the selected criteria.</td></tr>`;
         return;
       }
 
@@ -286,97 +283,74 @@
           ? `<img src="${escHtml(sizedPhoto(item.image))}" class="table-thumb" loading="lazy" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NiIgaGVpZ2h0PSI0MiIgZmlsbD0iIzBhMmQ4MiI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIvPjwvc3ZnPg=='"/>`
           : `<div style="width:56px;height:42px;background:rgba(255,255,255,0.05);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:11px;">No photo</div>`;
 
-        const dropped = item.price && item.peak_price > item.price;
-        const price = item.price
-          ? `${item.price.toLocaleString('en-GB')} PLN` + (dropped ? `<div class="price-drop" title="Was ${item.peak_price.toLocaleString('en-GB')} PLN at its highest">↓ ${(item.peak_price - item.price).toLocaleString('en-GB')} PLN</div>` : '')
-          : '—';
-        const dateStr = item.first_seen ? item.first_seen.slice(0, 10) : '—';
-
-        // Inactive aging calculation
+        // Gone listings: faded (except in the "Recently gone" view) with when they went and how long they were up
         let rowStyle = '';
-        let statusBadge = '';
-        if (item.is_active === 1) {
-          statusBadge = `<span class="status-badge active">Active</span>`;
-        } else {
+        let goneBadge = '';
+        if (item.is_active === 0) {
           const aging = window.cvHeatmapEngine
             ? window.cvHeatmapEngine.getInactiveAging(item.last_seen || item.first_seen)
-            : { grayscale: 80, opacity: 0.55, label: 'long ago' };
+            : { grayscale: 80, opacity: 0.55 };
           if (!document.getElementById('filterGone').checked) rowStyle = `filter: grayscale(${aging.grayscale}%); opacity: ${aging.opacity};`;
           const onMarket = daysOnMarket(item);
-          statusBadge = `<span class="status-badge inactive" title="Last listed ${formatLocalDate(item.last_seen || item.first_seen)}">Gone ${timeAgo(item.last_seen || item.first_seen)}${onMarket != null ? ` · was for sale ${onMarket} d` : ''}</span>`;
+          goneBadge = `<span class="status-badge inactive" title="Last listed ${formatLocalDate(item.last_seen || item.first_seen)}">Gone ${timeAgo(item.last_seen || item.first_seen)}${onMarket != null ? ` · was for sale ${onMarket} d` : ''}</span>`;
         }
 
-        // Iconic Blue qualification with manual override and tag
-        let iconicBadgeHtml = '';
-        const tagText = item.iconic_blue_tag || '';
-        const hasTag = tagText ? `<span class="hitl-tag-chip" title="Verification tag: ${escHtml(tagText)}">${escHtml(tagText)}</span>` : '';
+        // Model · engine · year under the title
+        const facts = [item.model, item.cc ? `${item.cc} cc` : null, item.year].filter(Boolean).map((f) => escHtml(String(f)));
 
+        // Colour check: one badge, a pencil to correct it, the review tag under it
+        const aiBy = item.iconic_blue_model
+          ? ` (${escHtml(item.iconic_blue_model)}${typeof item.iconic_blue_confidence === 'number' ? `, ${Math.round(item.iconic_blue_confidence * 100)}% sure` : ''})` : '';
+        let blueBadge;
         if (item.iconic_blue === 1) {
-          if (item.iconic_blue_verified === 1) {
-            iconicBadgeHtml = `<span class="badge-iconic verified" title="Ground Truth (confirmed by a human)">Ground Truth: Blue</span>`;
-          } else {
-            iconicBadgeHtml = `<span class="badge-iconic ai" title="Predykcja modelu AI">AI: Iconic Blue</span>`;
-          }
+          blueBadge = item.iconic_blue_verified === 1
+            ? `<span class="badge-iconic verified" title="Confirmed by you">Blue ✓</span>`
+            : `<span class="badge-iconic ai" title="AI says Iconic Blue, not reviewed yet${aiBy}">AI: Blue</span>`;
         } else {
-          if (item.iconic_blue_verified === 1) {
-            iconicBadgeHtml = `<span class="badge-iconic-neutral verified" title="Manually rejected / other colour">Verified: Not blue</span>`;
-          } else {
-            iconicBadgeHtml = `<span class="badge-iconic-neutral" title="No Iconic Blue features">Not blue</span>`;
-          }
+          blueBadge = item.iconic_blue_verified === 1
+            ? `<span class="badge-iconic-neutral verified" title="Confirmed by you: not Iconic Blue">Not blue ✓</span>`
+            : `<span class="badge-iconic-neutral" title="AI found no Iconic Blue${aiBy}">Not blue</span>`;
         }
+        const tag = item.iconic_blue_tag ? `<span class="hitl-tag-chip" title="Review tag: ${escHtml(item.iconic_blue_tag)}">${escHtml(item.iconic_blue_tag)}</span>` : '';
 
-        const iconicCell = `
-          <div class="iconic-cell-box">
-            <div style="display:flex; flex-direction:column; align-items:flex-start; gap:6px;">
-              ${iconicBadgeHtml}
-              <button class="btn-edit-qual" onclick="openQualModal('${item.id}')" title="Manualna korekta kwalifikacji Iconic Blue i dodanie tagu">
-                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                Edit
-              </button>
-            </div>
-            ${hasTag}
-          </div>
-        `;
+        const added = [item.source && item.source !== 'OLX.pl' ? escHtml(item.source) : null, item.first_seen ? `added ${formatLocalDate(item.first_seen)}` : null].filter(Boolean).join(' · ');
 
         return `
-          <tr id="row-${item.id}" style="${rowStyle}">
-            <td>${thumb}</td>
-            <td>
+          <tr id="row-${escHtml(item.id)}" style="${rowStyle}">
+            <td class="col-photo">${thumb}</td>
+            <td class="col-listing">
               <div class="table-title-row">
               <button type="button" class="table-star${item.watched ? ' is-on' : ''}" onclick="toggleRowWatch('${escHtml(item.id)}')" aria-pressed="${item.watched ? 'true' : 'false'}" title="${item.watched ? 'On your watchlist' : 'Add to watchlist'}">${item.watched ? '★' : '☆'}</button>
-              <a href="${escHtml(item.url)}" target="_blank" rel="noopener" class="table-title-link" title="${escHtml(item.title)}">
-                ${escHtml(item.title)}
-              </a>
+              <a href="${escHtml(item.url)}" target="_blank" rel="noopener" class="table-title-link" title="${escHtml(item.title)}">${escHtml(item.title)}</a>
               </div>
+              <div class="table-facts">${facts.join('<i>·</i>')}${goneBadge}</div>
               ${item.watched && item.watch_note ? `<div class="table-note">“${escHtml(item.watch_note)}”</div>` : ''}
             </td>
-            <td>
-              <div class="table-model-box">
-                <span class="table-model-name">${escHtml(item.model || 'Unknown')}</span>
-                ${item.cc ? `<span class="table-sub-tag">${item.cc} cc</span>` : ''}
+            <td class="col-price">
+              <div class="table-price">${item.price ? formatPrice(item.price) : '—'}</div>
+              ${priceDropBadge(item)}
+              ${fairPriceChip(item)}
+            </td>
+            <td class="col-place">
+              <div class="table-place">${escHtml(item.location || '—')}</div>
+              <div class="table-date-text">${added}</div>
+            </td>
+            <td class="col-blue">
+              <div class="iconic-cell-box">
+                <div class="iconic-cell-row">
+                  ${blueBadge}
+                  <button class="btn-edit-qual" onclick="openQualModal('${escHtml(item.id)}')" title="Correct the colour check or add a review tag" aria-label="Correct the colour check">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  </button>
+                </div>
+                ${tag}
               </div>
             </td>
-            <td class="table-price">${price}</td>
-            <td style="color:var(--text-secondary);font-size:12px;">${escHtml(item.location || '—')}</td>
-            <td>
-              <div class="table-source-date-box">
-                <span class="table-source-tag">${escHtml(item.source || 'OLX.pl')}</span>
-                <span class="table-date-text">${dateStr}</span>
-              </div>
-            </td>
-            <td>${statusBadge}</td>
-            <td>${iconicCell}</td>
-            <td>
+            <td class="col-actions">
               <div class="table-actions-cell">
-                <button class="btn-table-cv" style="background:var(--brand);color:#fff;border-color:var(--white-40);font-weight:700;" onclick="openRowDetails('${escHtml(item.id)}')" title="Open listing details">
-                  Details
-                </button>
-                <a href="${escHtml(item.url)}" target="_blank" rel="noopener" class="btn-table-open" title="Open in new tab">
-                  OLX
-                </a>
-                <button class="btn-table-reject" onclick="rejectListingItem('${item.id}', this)" title="Reject listing (remove from database and block permanently)">
-                  ✕ Reject
-                </button>
+                <button class="btn-table-cv" onclick="openRowDetails('${escHtml(item.id)}')" title="Open listing details">Details</button>
+                <a href="${escHtml(item.url)}" target="_blank" rel="noopener" class="btn-table-open" title="Open on ${escHtml(item.source || 'OLX')}">OLX</a>
+                <button class="btn-table-reject" onclick="rejectListingItem('${escHtml(item.id)}', this)" title="Reject listing (remove from database and block permanently)" aria-label="Reject listing">✕</button>
               </div>
             </td>
           </tr>
@@ -579,6 +553,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       fetchTableListings(0);
+      loadPriceGuide().then(() => renderTable(currentTableItems));
 
       // Listen for verification updates from Heatmap modal
       window.addEventListener('hitl-verified', (e) => {

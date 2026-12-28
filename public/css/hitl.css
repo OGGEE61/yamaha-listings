@@ -431,9 +431,44 @@
 .verify-actions .btn-reject-listing { padding: 8px; font-size: var(--fs-sm); }
 .btn-inspect-mini { color: var(--white); }
 
-/* Review switches: plain rows on the page, like the filter panel (no grey boxes) */
-.verify-toggles { gap: var(--sp-5); margin-bottom: 0; }
-.verify-toggles .toggle-container { padding: 0; background: transparent; border: 0; }
-.verify-toggles .toggle-label { color: var(--on-page); }
-.verify-toggles .toggle-container input:checked + .toggle-slider { background: var(--white); }
-.verify-toggles .toggle-container input:checked + .toggle-slider::before { background: var(--brand); }
+/* What to review: one row of buttons, each with its count */
+.review-modes { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.review-modes .cv-mode-btn { flex: none; }
+.review-modes .cv-mode-btn[data-count]:not([data-count=""])::after {
+  content: attr(data-count);
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--white-15);
+  font-size: var(--fs-xs);
+}
+
+/* Which AI models checked the photos */
+.checked-by {
+  margin-bottom: var(--sp-5);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius-md);
+  background: var(--brand);
+  color: var(--white);
+}
+.checked-by summary { cursor: pointer; font-weight: 700; }
+.checked-by summary span { font-weight: 400; color: var(--white-80); }
+.checked-by-table { width: 100%; margin-top: var(--sp-3); border-collapse: collapse; font-size: var(--fs-sm); }
+.checked-by-table th { text-align: left; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.5px; color: var(--white-60); padding: 4px 8px; }
+.checked-by-table td { padding: 6px 8px; border-top: 1px solid var(--white-15); }
+.checked-by-table code { font-size: var(--fs-sm); color: var(--white); }
+.checked-by-note { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); color: var(--white-60); }
+
+/* Each model's answer on a review card */
+.verify-votes { display: flex; flex-wrap: wrap; gap: 4px; }
+.verify-vote {
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--white-15);
+  background: var(--white-5);
+  color: var(--white-80);
+  font-size: var(--fs-xs);
+}
+.verify-vote.is-blue { border-color: var(--blue-400); color: var(--white); background: var(--blue-a25); }
+.verify-vote.is-split { border-color: var(--white-60); color: var(--white); font-weight: 700; }
+.verify-reason { font-size: var(--fs-xs); color: var(--text-secondary); line-height: 1.4; }

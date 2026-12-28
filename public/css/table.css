@@ -27,7 +27,8 @@
 
 .listings-table {
   width: 100%;
-  min-width: 1060px;
+  /* Fixed layout: the side columns keep their widths, the listing column takes the rest */
+  table-layout: fixed;
   border-collapse: collapse;
   text-align: left;
   font-size: var(--fs-md);
@@ -35,7 +36,7 @@
 
 .listings-table th {
   background: var(--navy-950);
-  padding: 14px 16px;
+  padding: 14px 12px;
   font-weight: 700;
   color: var(--blue-300);
   border-bottom: 1px solid var(--border);
@@ -47,9 +48,48 @@
 }
 
 .listings-table td {
-  padding: 12px 14px;
+  padding: 12px;
   border-bottom: 1px solid var(--white-5);
   vertical-align: middle;
+}
+
+.listings-table .col-photo   { width: 88px; }
+.listings-table .col-price   { width: 140px; }
+.listings-table .col-place   { width: 150px; }
+.listings-table .col-blue    { width: 120px; }
+.listings-table .col-actions { width: 150px; }
+
+/* Model · engine · year (and "Gone …") under the title */
+.table-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 4px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--blue-300);
+}
+
+.table-facts i {
+  font-style: normal;
+  color: var(--white-40);
+}
+
+.table-place {
+  font-size: var(--fs-sm);
+  color: var(--white);
+  overflow-wrap: anywhere;
+}
+
+.col-price .price-drop,
+.col-price .chip {
+  margin-top: 4px;
+  display: inline-flex;
+}
+
+.col-price .chip {
+  display: table;
 }
 
 .listings-table tr:hover td {
@@ -57,8 +97,8 @@
 }
 
 .table-thumb {
-  width: 56px;
-  height: 42px;
+  width: 64px;
+  height: 48px;
   object-fit: cover;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
@@ -75,8 +115,6 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  max-width: 300px;
-  min-width: 180px;
   transition: color 0.15s;
 }
 
@@ -148,6 +186,12 @@
   align-items: flex-start;
 }
 
+.iconic-cell-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .badge-iconic {
   background: var(--blue-a25);
   color: var(--blue-300);
@@ -195,7 +239,7 @@
   background: var(--white-5);
   border: 1px solid var(--white-15);
   color: var(--blue-300);
-  padding: 2px 7px;
+  padding: 4px;
   border-radius: var(--radius-sm);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -203,7 +247,6 @@
   transition: all 0.2s;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
   white-space: nowrap;
 }
 
@@ -222,7 +265,7 @@
   padding: 2px 7px;
   border-radius: var(--radius-md);
   white-space: nowrap;
-  max-width: 170px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   display: inline-block;
@@ -230,9 +273,24 @@
 
 .table-actions-cell {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 76px;
+  gap: 4px;
+}
+
+.table-actions-cell > * {
+  padding: 6px 8px !important;
+}
+
+.table-actions-cell .btn-table-cv {
+  flex: 1;
+  background: var(--brand);
+  color: var(--white);
+  border-color: var(--white-40);
+  font-weight: 700;
+}
+
+.table-actions-cell .btn-table-open,
+.table-actions-cell .btn-table-reject {
+  width: auto;
 }
 
 .btn-table-cv {
@@ -340,20 +398,19 @@
   white-space: nowrap;
 }
 
-/* Phone: keep only the columns you decide with (photo, title, model, price, actions) */
+/* Phone: photo, listing, price and actions only */
 @media (max-width: 720px) {
-  .listings-table {
-    min-width: 0;
-  }
-
-  .listings-table th:nth-child(n+5):nth-child(-n+8),
-  .listings-table td:nth-child(n+5):nth-child(-n+8) {
+  .listings-table .col-place,
+  .listings-table .col-blue {
     display: none;
   }
 
-  .table-title-link {
-    min-width: 0;
-    max-width: none;
+  .listings-table .col-photo   { width: 72px; }
+  .listings-table .col-price   { width: 110px; }
+  .listings-table .col-actions { width: 96px; }
+
+  .table-actions-cell {
+    flex-direction: column;
   }
 }
 

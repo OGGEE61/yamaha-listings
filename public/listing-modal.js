@@ -205,6 +205,7 @@ function renderListingModal(l, priceHistory) {
     ['Last confirmed', l.is_active === 0 ? `Gone, last listed ${formatLocalDate(l.last_seen)}` : l.last_seen ? timeAgo(l.last_seen) : null],
     ['On the market', daysOnMarket(l) != null ? `${daysOnMarket(l)} days${l.is_active === 0 && l.price ? `, last asking ${formatPrice(l.price)}` : ''}` : null],
     ['Iconic Blue', l.iconic_blue === 1 ? (l.iconic_blue_verified === 1 ? 'Yes (checked by you)' : 'Yes (AI)') : 'No'],
+    ['Colour checked by', l.iconic_blue_model ? `${l.iconic_blue_model}${typeof l.iconic_blue_confidence === 'number' ? ` · ${Math.round(l.iconic_blue_confidence * 100)}% sure` : ''}` : null],
     ['Parts bike', l.is_parts === 1 ? 'Yes' : null],
   ].filter(([, v]) => v !== null && v !== undefined && v !== '');
   document.getElementById('modalSpecsList').innerHTML = rows.map(([k, v]) =>

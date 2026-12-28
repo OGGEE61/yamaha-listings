@@ -16,6 +16,9 @@ test('tracked models are recognised from the title', () => {
   assert.equal(determineYamahaModel('Yamaha Ténéré 700 2023 salon PL 14 900 km'), 'Tenere 700');
   assert.equal(determineYamahaModel('Yamaha WR450F 2026 | Nowy'), 'WR 450F');
   assert.equal(determineYamahaModel('Yamaha XT 600 E - 2001 rok'), 'Yamaha Vintage');
+  assert.equal(determineYamahaModel('Yamaha XT 700 Tenere XTZ Niemcy 2024r. Tylko 14 Tkm'), 'Tenere 700');
+  assert.equal(determineYamahaModel('Yamaha XTZ 690 Tenere 2021'), 'Tenere 700');
+  assert.equal(determineYamahaModel('Yamaha XT 600 Tenere 1985'), 'Yamaha Vintage');
 });
 
 test('untracked bikes, quads and other brands are rejected', () => {

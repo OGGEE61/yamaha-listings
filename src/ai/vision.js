@@ -1,10 +1,15 @@
 /**
- * Iconic Blue detector (v2)
+ * Iconic Blue detector (v3)
  *
- * For every listing that still needs a colour verdict, fetches up to MAX_PHOTOS of its
- * photos, ranks them by a cheap HSV "blue pixel share", and sends the best ones to Gemini
- * in ONE request. Gemini answers whether any physical part of the motorcycle (plastics,
- * wheels/rims) is in Yamaha "Icon Blue", with a confidence and a short reason.
+ * For every listing that still needs a colour verdict, fetches up to FETCH_PHOTOS of its
+ * photos, ranks them by a cheap HSV "blue pixel share", and sends the best MAX_PHOTOS to
+ * Gemini together with a generated colour reference card.
+ *
+ * Two DIFFERENT Gemini models answer independently. Each reports, per visible part (fenders,
+ * shrouds, side panels, rims…), the part's own colour as a hex value and whether that colour
+ * is the plastic itself or a sticker. Our code decides whether a hex is Icon Blue, so a model
+ * saying "blue" has to be backed by its own colour readings. The verdict's confidence comes
+ * from how strongly the two answers agree (see combineVotes); a lone model is capped lower.
  *
  * Source of truth is Cloudflare D1, reached through the Worker:
  *   GET  /api/cv/queue    -> listings needing a check (never human-verified ones)
@@ -41,56 +46,142 @@ const PHOTO_TIMEOUT_MS  = 20000;
 
 // Fallback chain: on the free tier every model has its own daily quota, and
 // individual models are sometimes overloaded (503) – so we try them in order.
-const MODELS = (process.env.GEMINI_MODEL || 'gemini-3.8-flash,gemini-3.5-flash,gemini-3.5-flash-lite')
+// Two of these answer for every listing (the first two available), so more models also mean more free quota.
+const MODELS = (process.env.GEMINI_MODEL || 'gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash,gemini-3.6-flash,gemini-3.5-flash-lite')
   .split(',').map(s => s.trim()).filter(Boolean);
 const apiUrl      = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 const CONCURRENCY = parseInt(process.env.GEMINI_CONCURRENCY || '1', 10); // raise on a paid tier
 const MAX_RETRIES = 3;      // per model, for transient errors
 const MAX_WAIT_MS = 65000;  // longer retryDelay = daily quota exhausted → switch model
 const exhaustedModels = new Set();
+// A model still overloaded after its retries is skipped for a while instead of being retried for every listing
+const OVERLOAD_PAUSE_MS = 10 * 60 * 1000;
+const overloadedUntil = new Map();
+const METHOD_VERSION = 3;
 
 class AllModelsExhaustedError extends Error {}
 // The run's time budget ran out mid-listing; the listing stays queued for the next run.
 class OutOfTimeError extends Error {}
 
-const PROMPT = `You are an expert on Yamaha motorcycles. You are given 1-3 photos of the SAME motorcycle listing. Judge the motorcycle across all of them.
+const PARTS = ['front_fender', 'rear_fender', 'shrouds', 'side_panels', 'number_plate', 'fork_guards', 'tank_cover', 'rims'];
 
-Task: decide whether any PHYSICAL PART of the motorcycle itself is coloured in Yamaha "Icon Blue" (a.k.a. Yamaha Racing Blue) – the deep, saturated royal/cobalt blue used on factory Yamaha YZ/WR plastics (roughly #0033A0 to #1E4FC8).
+const PROMPT = `You are an expert on Yamaha motorcycles. The first image is a COLOUR REFERENCE CARD (not a motorcycle). The other images are 1-3 photos of the SAME motorcycle listing; judge the motorcycle across all of them.
 
-Count ONLY these parts when the part itself is moulded/painted in that blue:
-- plastics: front fender, rear fender, radiator shrouds, side panels, number plates, fork guards, airbox/tank covers
-- wheels / rims
+Task: decide whether any PHYSICAL PART of the motorcycle is itself coloured Yamaha "Icon Blue" (Yamaha Racing Blue): the deep, saturated royal/cobalt blue of factory Yamaha YZ/WR plastics. The top row of the reference card shows Icon Blue in shade, normal light and sun; the colours below it (navy, purple, violet, sky blue, light blue, teal, grey-blue) do NOT count.
 
-Do NOT count:
-- stickers, decals or graphics kits on otherwise non-blue (e.g. white) plastics
-- frame or swingarm
-- seat cover
-- small blue accents (anodised bolts, caps, levers, logos)
-- light/sky blue, turquoise, teal, or near-black navy
-- anything that is not the motorcycle (background, sky, tarp, rider gear, trailer)
+For every one of these parts you can see, add an entry to "parts":
+front_fender, rear_fender, shrouds (radiator shrouds), side_panels, number_plate (front number plate), fork_guards, tank_cover (tank/airbox cover), rims
+- "colour": plain name of the part's own colour ("white", "icon blue", "navy", "black", "purple", "gold"…)
+- "hex": that colour as #RRGGBB as it would look in normal daylight (ignore glare, reflections and deep shadow)
+- "base": true when the part itself is moulded or painted in that colour; false when the colour comes from stickers, decals or a graphics kit on a part of another colour (then give the colour of the part underneath)
 
-If the photos do not clearly show a motorcycle, answer false.
+Do NOT count: stickers/decals/graphics on a non-blue part, the frame or swingarm, the seat cover, small accents (anodised bolts, caps, levers, logos), anything that is not the motorcycle (background, sky, tarp, rider gear, trailer).
+If the photos do not clearly show a motorcycle, answer false with no parts.
 
 Return:
-- "parts": only these Polish labels: "plastiki", "felgi"
+- "blue_graphics": true when Icon Blue appears in stickers, decals or a graphics kit on the plastics (whatever the parts' own colour)
+- "iconic_blue": true only when at least one listed part's base colour is Icon Blue
 - "confidence": your confidence in the iconic_blue verdict, 0 to 1 (use < 0.7 when lighting, angle, wear or similar blues make it unclear)
 - "reason": one short sentence (max 20 words) naming what you saw
-- "photo": the 1-based number of the photo that best supports your verdict`;
+- "photo": the 1-based number of the motorcycle photo (not the card) that best supports your verdict`;
 
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    iconic_blue: { type: 'BOOLEAN' },
     parts: {
       type: 'ARRAY',
-      items: { type: 'STRING', enum: ['plastiki', 'felgi'] },
+      items: {
+        type: 'OBJECT',
+        properties: {
+          part: { type: 'STRING', enum: PARTS },
+          colour: { type: 'STRING' },
+          hex: { type: 'STRING' },
+          base: { type: 'BOOLEAN' },
+        },
+        required: ['part', 'colour', 'hex', 'base'],
+      },
     },
+    blue_graphics: { type: 'BOOLEAN' },
+    iconic_blue: { type: 'BOOLEAN' },
     confidence: { type: 'NUMBER' },
     reason: { type: 'STRING' },
     photo: { type: 'INTEGER' },
   },
-  required: ['iconic_blue', 'parts', 'confidence', 'reason', 'photo'],
+  required: ['parts', 'blue_graphics', 'iconic_blue', 'confidence', 'reason', 'photo'],
 };
+
+// ── Colour reference card (generated, so no seller photos are copied anywhere) ──
+const REFERENCE = {
+  counts: [['#002A85', 'shade'], ['#0033A0', 'Icon Blue'], ['#1A47B8', 'daylight'], ['#2456C9', 'sun']],
+  not: [['#14213D', 'navy'], ['#4B2A8A', 'purple'], ['#5B3FA8', 'violet'], ['#5FA8E8', 'sky blue'],
+        ['#8EC5F0', 'light blue'], ['#138C9C', 'teal'], ['#5A6E8C', 'grey-blue'], ['#0B1A3A', 'dark navy']],
+};
+let referenceCard = null;
+async function referenceImage() {
+  if (!referenceCard) {
+    const W = 640, sw = 140, gap = 16, x0 = 24;
+    const row = (items, y) => items.map(([hex, label], i) => {
+      const x = x0 + (i % 4) * (sw + gap), yy = y + Math.floor(i / 4) * 100;
+      return `<rect x="${x}" y="${yy}" width="${sw}" height="64" rx="6" fill="${hex}"/>` +
+        `<text x="${x + sw / 2}" y="${yy + 84}" font-size="15" text-anchor="middle" fill="#222">${label}</text>`;
+    }).join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="400" font-family="DejaVu Sans, Arial, sans-serif">
+      <rect width="100%" height="100%" fill="#f4f4f4"/>
+      <text x="${x0}" y="26" font-size="17" font-weight="bold" fill="#0a7a2a">COUNTS as Yamaha Icon Blue</text>
+      ${row(REFERENCE.counts, 38)}
+      <text x="${x0}" y="164" font-size="17" font-weight="bold" fill="#b00020">Does NOT count</text>
+      ${row(REFERENCE.not, 176)}
+    </svg>`;
+    referenceCard = { mimeType: 'image/png', buf: await sharp(Buffer.from(svg)).png().toBuffer() };
+  }
+  return referenceCard;
+}
+
+// Is a reported part colour Icon Blue? Hue 212°–245° (sky blue sits near 208°, purple above 250°),
+// clearly saturated, neither near-black navy (lightness < 0.2) nor pale.
+function hexToHsl(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+  if (d === 0) return { h: 0, s: 0, l };
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s, l };
+}
+
+function isIconBlueHex(hex) {
+  const c = hexToHsl(hex);
+  return Boolean(c) && c.h >= 212 && c.h <= 245 && c.s >= 0.45 && c.l >= 0.20 && c.l <= 0.62;
+}
+
+// One model's answer → a vote. p is the probability of Iconic Blue this answer stands for: a verdict
+// its own part colours back up keeps the model's confidence; one they contradict is close to a coin flip.
+function voteFromAnswer(parsed, model) {
+  const parts = (Array.isArray(parsed.parts) ? parsed.parts : [])
+    .filter(x => PARTS.includes(x.part))
+    .map(x => ({ part: x.part, colour: String(x.colour || '').slice(0, 30), hex: String(x.hex || ''), base: Boolean(x.base) }))
+    .map(x => ({ ...x, counts: x.base && isIconBlueHex(x.hex) }));
+  const says = Boolean(parsed.iconic_blue);
+  const backed = parts.some(x => x.counts);
+  const conf = Math.min(1, Math.max(0, Number(parsed.confidence) || 0));
+  const p = says === backed ? (says ? 0.5 + conf / 2 : 0.5 - conf / 2) : (says ? 0.6 : 0.4);
+  return {
+    model, blue: p >= 0.5, p: Math.round(p * 1000) / 1000, confidence: conf, consistent: says === backed,
+    blueGraphics: Boolean(parsed.blue_graphics), // recorded only: stickers do not make a bike Iconic Blue
+    parts, reason: String(parsed.reason || '').slice(0, 200), photo: parsed.photo,
+  };
+}
+
+// Votes → verdict. Two models: the mean of their p (agreeing confident answers → high confidence,
+// disagreement → near 0.5, i.e. "needs a look"). One model alone is pulled towards 0.5.
+// Ties go to "blue": a missed blue bike costs more than one extra listing to review.
+function combineVotes(votes) {
+  const mean = votes.reduce((sum, v) => sum + v.p, 0) / votes.length;
+  const p = votes.length > 1 ? mean : 0.5 + (mean - 0.5) * 0.8;
+  return { blue: p >= 0.5, confidence: Math.round(Math.max(p, 1 - p) * 1000) / 1000 };
+}
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -126,7 +217,9 @@ async function blueShare(buf) {
 }
 
 async function fetchPhoto(url) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS) });
+  const headers = { 'User-Agent': UA };
+  if (url.startsWith(WORKER_URL)) headers['x-sync-secret'] = process.env.ADMIN_SYNC_SECRET || ''; // archived copy
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS) });
   if (!res.ok) {
     const err = new Error(`Image HTTP ${res.status}`);
     err.imageGone = res.status === 404 || res.status === 410;
@@ -144,13 +237,16 @@ function photoUrls(listing) {
   return [...new Set([listing.image, ...extra].filter(Boolean))].slice(0, FETCH_PHOTOS);
 }
 
-async function callGemini(photos, deadline = Infinity) {
+// Asks the first available model in MODELS (minus `skip`). Returns { parsed, model }.
+async function callGemini(photos, deadline = Infinity, skip = new Set()) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
-
+  const card = await referenceImage();
   const body = {
     contents: [{
       parts: [
+        { text: 'Colour reference card:' },
+        { inline_data: { mime_type: card.mimeType, data: card.buf.toString('base64') } },
         ...photos.flatMap((p, i) => [
           { text: `Photo ${i + 1}:` },
           { inline_data: { mime_type: p.mimeType, data: p.buf.toString('base64') } },
@@ -166,7 +262,7 @@ async function callGemini(photos, deadline = Infinity) {
   };
 
   for (const model of MODELS) {
-    if (exhaustedModels.has(model)) continue;
+    if (exhaustedModels.has(model) || skip.has(model) || (overloadedUntil.get(model) || 0) > Date.now()) continue;
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       // Retries across models can take many minutes; never let one listing run past the budget
@@ -200,7 +296,8 @@ async function callGemini(photos, deadline = Infinity) {
           break;
         }
         if (attempt === MAX_RETRIES) {
-          console.warn(`[Vision] ${model}: HTTP ${res.status} persists – trying next model`);
+          console.warn(`[Vision] ${model}: HTTP ${res.status} persists – trying next model, skipping this one for ${OVERLOAD_PAUSE_MS / 60000} min`);
+          overloadedUntil.set(model, Date.now() + OVERLOAD_PAUSE_MS);
           break;
         }
         console.warn(`[Vision] ${model}: HTTP ${res.status}, retrying in ${Math.round(wait / 1000)}s...`);
@@ -237,7 +334,7 @@ async function analyzeListing(listing, { deadline = Infinity } = {}) {
     const gone = settled.length > 0 && settled.every(r => r.reason?.imageGone);
     if (gone) {
       // Every photo URL expired – nothing to analyse until the scraper brings a new image.
-      return { iconic_blue: false, parts: [], confidence: 0, reason: 'all photos unavailable', model: 'none', photo: null };
+      return { iconic_blue: false, parts: [], confidence: 0, reason: 'all photos unavailable', model: 'none', photo: null, votes: { v: METHOD_VERSION, votes: [] } };
     }
     throw settled.find(r => r.status === 'rejected').reason;
   }
@@ -245,25 +342,41 @@ async function analyzeListing(listing, { deadline = Infinity } = {}) {
   const ranked = [...loaded].sort((a, b) => b.share - a.share);
   if (GATE_MIN_SHARE > 0 && ranked[0].share < GATE_MIN_SHARE) {
     return {
-      iconic_blue: false, parts: [], confidence: 0.8, model: 'hsv-gate', photo: ranked[0].url,
+      iconic_blue: false, parts: [], confidence: 0.8, model: 'hsv-gate', photo: ranked[0].url, votes: { v: METHOD_VERSION, votes: [] },
       reason: `no photo above ${(GATE_MIN_SHARE * 100).toFixed(2)}% blue pixels (max ${(ranked[0].share * 100).toFixed(2)}%)`,
     };
   }
 
   const chosen = ranked.slice(0, MAX_PHOTOS);
-  const { parsed, model } = await callGemini(chosen, deadline);
+  const first = await callGemini(chosen, deadline);
+  const votes = [voteFromAnswer(first.parsed, first.model)];
+  // Second opinion from a different model; without one (quota, overload) the verdict stands alone
+  try {
+    const second = await callGemini(chosen, deadline, new Set([first.model]));
+    votes.push(voteFromAnswer(second.parsed, second.model));
+  } catch (err) {
+    if (err instanceof OutOfTimeError) throw err;
+    console.warn(`[Vision] no second opinion (${err.message}); verdict from ${first.model} alone`);
+  }
+  const { blue, confidence } = combineVotes(votes);
 
-  const parts = Array.isArray(parsed.parts) ? [...new Set(parsed.parts)] : [];
-  const iconicBlue = Boolean(parsed.iconic_blue) && parts.length > 0;
-  const confidence = Math.min(1, Math.max(0, Number(parsed.confidence) || 0));
-  const evidence = chosen[(parsed.photo || 1) - 1] || chosen[0];
+  // Evidence: the photo a model that agrees with the verdict pointed at
+  const lead = votes.find(v => v.blue === blue) || votes[0];
+  const evidence = chosen[(lead.photo || 1) - 1] || chosen[0];
+  const counted = blue ? [...new Set(votes.flatMap(v => v.parts.filter(x => x.counts).map(x => (x.part === 'rims' ? 'felgi' : 'plastiki'))))] : [];
+  const agree = votes.every(v => v.blue === votes[0].blue);
+  const short = m => m.replace(/^gemini-/, '');
+  const reason = agree
+    ? lead.reason
+    : 'Models disagree: ' + votes.map(v => `${short(v.model)} says ${v.blue ? 'blue' : 'not blue'} (${v.reason})`).join('; ');
   return {
-    iconic_blue: iconicBlue,
-    parts: iconicBlue ? parts : [],
+    iconic_blue: blue,
+    parts: counted,
     confidence,
-    reason: String(parsed.reason || '').slice(0, 200),
-    model,
+    reason: reason.slice(0, 400),
+    model: votes.map(v => v.model).join(' + '),
     photo: evidence.url,
+    votes: { v: METHOD_VERSION, blueShare: Math.round(ranked[0].share * 10000) / 10000, votes: votes.map(({ photo, ...v }) => v) },
   };
 }
 
@@ -339,7 +452,7 @@ async function runColorCheck({ limit = 500, dry = false, deadline = Infinity } =
   return summary;
 }
 
-module.exports = { analyzeListing, runColorCheck };
+module.exports = { analyzeListing, runColorCheck, workerApi, __test: { isIconBlueHex, voteFromAnswer, combineVotes, referenceImage, REFERENCE } };
 
 if (require.main === module) {
   const idx = process.argv.indexOf('--limit');
