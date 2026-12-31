@@ -109,6 +109,7 @@ const MAX_PAGES_PER_QUERY = 8;
 // New listings need a detail-page visit (~8s each). Cap per run so a backlog can't blow the job timeout;
 // anything over the cap is simply picked up by the next run.
 const MAX_NEW_DETAILS_PER_RUN = 60;
+const MAX_DETAIL_RETRIES_PER_RUN = 5; // known listings saved without a description get their detail page fetched again
 
 // The CI job is killed at 30 min and nothing is synced if that happens, so every slow phase watches
 // a shared wall-clock budget and hands leftovers (details, liveness checks, colour checks) to the next run.
@@ -523,6 +524,7 @@ async function scrapeAll() {
   const verifiedListings = [];
   let newDetailCount = 0;
   let deferred = 0;
+  let healedDetails = 0;
   
   for (const listing of unique) {
     const id = listing.id || listing.url.split('/').filter(Boolean).pop();
@@ -532,8 +534,23 @@ async function scrapeAll() {
     }
 
     if (knownIds.has(id)) {
-      // Heal rows an earlier run saved with a thumbnail or placeholder photo: upgrade it, else fall back to the first gallery image
       const known = knownById.get(id);
+      // The detail page failed when we first saw it (OLX hiccup), so the row was saved from the search card alone,
+      // without description or gallery. Try it again; the sync keeps existing values when these come back empty.
+      if (!known.description && healedDetails < MAX_DETAIL_RETRIES_PER_RUN && !pastBudget(DETAILS_BUDGET)) {
+        healedDetails++;
+        const details = await fetchDetails(listing.url);
+        if (details.desc) {
+          listing.description = details.desc;
+          listing.is_parts = detectParts(listing.title, details.desc) ? 1 : 0;
+          listing.year = extractYear(listing.title, details.desc) || listing.year || null;
+        }
+        if (details.images && details.images.length) listing.images = details.images.slice(0, 8);
+        if (!listing.image) listing.image = realPhoto(details.image) || null;
+        console.log(`[Scraper] Retried details for ${listing.title.substring(0, 40)}: ${details.desc ? 'description found' : 'still no description'}`);
+        await delay(500);
+      }
+      // Heal rows an earlier run saved with a thumbnail or placeholder photo: upgrade it, else fall back to the first gallery image
       if (!listing.image) {
         let gallery = known.images;
         if (typeof gallery === 'string') { try { gallery = JSON.parse(gallery); } catch (_) { gallery = []; } }
